@@ -1,1 +1,6 @@
-DockLens
+# Built binaries (repo root only — cmd/docklens/ is source)
+/docklens
+/DockLens
+
+# GoReleaser output
+dist/
