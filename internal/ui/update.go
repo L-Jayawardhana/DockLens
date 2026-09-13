@@ -1,0 +1,491 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/L-Jayawardhana/DockLens/internal/docker"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+
+	case tea.KeyMsg:
+		if m.showLogo {
+			return m.handleWelcomeKey(msg)
+		}
+		if m.confirm != nil {
+			return m.handleConfirmKey(msg)
+		}
+		if m.showHelp {
+			m.showHelp = false
+			return m, nil
+		}
+		if m.showContextMenu {
+			return m.handleContextMenuKey(msg)
+		}
+		return m.handleKey(msg)
+
+	case dataMsg:
+		// Containers are sorted running-first, so one that starts or stops
+		// changes position. Follow it by ID so the selection doesn't jump.
+		var selectedKey string
+		if r, ok := m.selectedRow(); ok {
+			selectedKey = r.key(m)
+		}
+		wasUp := false
+		if m.logStream != nil {
+			for _, c := range m.containers {
+				if c.ID == m.logStream.id {
+					wasUp = c.Status == docker.StatusRunning
+				}
+			}
+		}
+		m.containers = msg.containers
+		m.selectRowKey(selectedKey)
+		if m.clearPendingNext {
+			clear(m.pending)
+			m.clearPendingNext = false
+		}
+		m.images = msg.images
+		m.volumes = msg.volumes
+		m.networks = msg.networks
+		m.systemInfo = msg.system
+		m.fetching = false
+		m.lastErr = ""
+		m.clampSelection()
+		m.keepSelectionVisible()
+
+		// A stream ends when its container stops. If the container was started
+		// again (e.g. from the CLI), pick the logs back up.
+		restart := false
+		if m.logStream != nil && m.logStream.ended && !wasUp {
+			for _, c := range m.containers {
+				if c.ID == m.logStream.id && c.Status == docker.StatusRunning {
+					restart = true
+				}
+			}
+		}
+		cmd := tea.Batch(m.maybeFetchHistory(), m.syncLogStream(restart))
+		return m, cmd
+
+	case fetchErrMsg:
+		m.fetching = false
+		m.lastErr = msg.err.Error()
+
+	case errorMsg:
+		m.statusMsg = fmt.Sprintf("Error: %v", msg.err)
+		clear(m.pending)
+		m.relogOnDone = ""
+
+	case actionDoneMsg:
+		m.statusMsg = msg.status
+		m.clearPendingNext = true
+		var relog tea.Cmd
+		if m.relogOnDone != "" && m.logStream != nil && m.logStream.id == m.relogOnDone {
+			relog = m.syncLogStream(true)
+		}
+		m.relogOnDone = ""
+		cmd := m.refresh()
+		return m, tea.Batch(cmd, relog)
+
+	case logLinesMsg:
+		cmd := m.handleLogLines(msg)
+		return m, cmd
+
+	case logEndMsg:
+		m.handleLogEnd(msg)
+
+	case shellExitMsg:
+		cmd := m.handleShellExit(msg)
+		return m, cmd
+
+	case historyMsg:
+		m.imageHistory[msg.id] = msg.layers
+
+	case systemPruneDoneMsg:
+		m.statusMsg = fmt.Sprintf("Prune complete: removed %d items, reclaimed %s", msg.removed, formatBytes(int64(msg.reclaimed)))
+		cmd := m.refresh()
+		return m, cmd
+
+	case tickMsg:
+		cmd := m.refresh()
+		return m, tea.Batch(tick(), cmd)
+	}
+
+	return m, nil
+}
+
+func (m Model) handleWelcomeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		m.showLogo = false
+		return m, nil
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	listLen := m.currentListLen()
+
+	switch msg.String() {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+
+	case "?":
+		m.showHelp = !m.showHelp
+
+	// Tab switching
+	case "tab", "l", "right":
+		m.switchTab((m.activeTab + 1) % tabCount)
+
+	case "shift+tab", "h", "left":
+		m.switchTab((m.activeTab - 1 + tabCount) % tabCount)
+
+	case "1", "2", "3", "4", "5":
+		m.switchTab(Tab(msg.String()[0] - '1'))
+
+	// List navigation
+	case "j", "down":
+		if m.selectedIndex < listLen-1 {
+			m.selectedIndex++
+			m.detailScrollOffset = 0
+		}
+
+	case "k", "up":
+		if m.selectedIndex > 0 {
+			m.selectedIndex--
+			m.detailScrollOffset = 0
+		}
+
+	case "g":
+		m.selectedIndex = 0
+		m.listScrollOffset = 0
+
+	case "G":
+		if listLen > 0 {
+			m.selectedIndex = listLen - 1
+		}
+
+	// Detail panel scroll
+	case "J":
+		if m.activeTab == TabContainers {
+			m.scrollLogs(-1)
+		} else if m.detailScrollOffset < m.detailScrollMax() {
+			m.detailScrollOffset++
+		}
+
+	case "K":
+		if m.activeTab == TabContainers {
+			m.scrollLogs(1)
+		} else if m.detailScrollOffset > 0 {
+			m.detailScrollOffset--
+		}
+
+	case "f":
+		if m.activeTab == TabContainers {
+			m.toggleLogFollow()
+		}
+
+	// Context menu
+	case "enter", " ":
+		// space on a group header collapses/expands it
+		if r, ok := m.selectedRow(); ok && r.header && msg.String() == " " {
+			m.collapsed[r.group] = !m.collapsed[r.group]
+			break
+		}
+		if m.activeTab == TabSystem {
+			if m.selectedIndex == 2 {
+				return m.askPrune(), nil
+			}
+			return m, nil
+		}
+		if listLen > 0 {
+			m.showContextMenu = true
+			m.contextMenuIdx = 0
+		}
+
+	case "p":
+		if m.activeTab == TabSystem {
+			return m.askPrune(), nil
+		}
+
+	case "e", "E": // e: new terminal window, E: this terminal
+		if m.activeTab != TabContainers {
+			break
+		}
+		if c, ok := m.selectedContainer(); ok {
+			return m.openShell(c, msg.String() == "e")
+		}
+		if r, ok := m.selectedRow(); ok && r.header {
+			m.statusMsg = "Select a container in the group to open a shell ([j])"
+		}
+
+	// Container quick actions, shown in the right panel's ACTIONS bar.
+	case "s", "r", "d":
+		if m.activeTab != TabContainers || listLen == 0 {
+			break
+		}
+		if r, _ := m.selectedRow(); r.header {
+			members := m.groupMembers(r.group)
+			if m.groupBusy(members) {
+				break
+			}
+			switch msg.String() {
+			case "s":
+				if countUp(members) < len(members) {
+					return m.runMenuAction("Start All")
+				}
+				return m.runMenuAction("Stop All")
+			case "r":
+				return m.runMenuAction("Restart All")
+			case "d":
+				return m.runMenuAction("Remove All")
+			}
+		}
+		c, ok := m.selectedContainer()
+		if !ok {
+			break
+		}
+		if _, busy := m.pending[c.ID]; busy {
+			break
+		}
+		switch msg.String() {
+		case "s":
+			if c.Status.IsUp() {
+				return m.runMenuAction("Stop")
+			}
+			return m.runMenuAction("Start")
+		case "r":
+			return m.runMenuAction("Restart")
+		case "d":
+			return m.runMenuAction("Remove")
+		}
+	}
+
+	m.keepSelectionVisible()
+	cmd := tea.Batch(m.maybeFetchHistory(), m.syncLogStream(false))
+	return m, cmd
+}
+
+func (m Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	c := m.confirm
+	m.confirm = nil
+	switch msg.String() {
+	case "y", "Y":
+		m.statusMsg = "Working..."
+		for _, id := range c.pendingIDs {
+			m.pending[id] = c.pendingLabel
+		}
+		return m, c.cmd
+	case "ctrl+c":
+		return m, tea.Quit
+	}
+	m.statusMsg = "Cancelled"
+	return m, nil
+}
+
+func (m Model) askPrune() Model {
+	m.confirm = &confirmAction{
+		prompt: "Prune ALL unused containers, images, networks, volumes and build cache?",
+		cmd:    m.runSystemPrune(),
+	}
+	return m
+}
+
+func (m Model) handleContextMenuKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	actions := m.contextMenuActions()
+	switch msg.String() {
+	case "j", "down":
+		if m.contextMenuIdx < len(actions)-1 {
+			m.contextMenuIdx++
+		}
+	case "k", "up":
+		if m.contextMenuIdx > 0 {
+			m.contextMenuIdx--
+		}
+	case "esc", "q":
+		m.showContextMenu = false
+	case "enter":
+		m.showContextMenu = false
+		if m.contextMenuIdx < len(actions) {
+			return m.runMenuAction(strings.TrimSpace(actions[m.contextMenuIdx]))
+		}
+	}
+	return m, nil
+}
+
+func (m Model) runMenuAction(action string) (tea.Model, tea.Cmd) {
+	if m.selectedIndex >= m.currentListLen() {
+		return m, nil
+	}
+	ask := func(prompt string, cmd tea.Cmd) (tea.Model, tea.Cmd) {
+		m.confirm = &confirmAction{prompt: prompt, cmd: cmd}
+		return m, nil
+	}
+
+	switch m.activeTab {
+	case TabContainers:
+		if r, _ := m.selectedRow(); r.header {
+			return m.runGroupAction(action, r.group)
+		}
+		c, ok := m.selectedContainer()
+		if !ok {
+			return m, nil
+		}
+		id := c.ID
+		switch action {
+		case "Open Shell":
+			return m.openShell(c, true)
+		case "Open Shell Here":
+			return m.openShell(c, false)
+		case "Follow Logs":
+			m.logPaused = false
+			m.logScrollback = 0
+			return m, m.syncLogStream(false)
+		case "Start":
+			m.pending[id] = "starting"
+			m.relogOnDone = id
+			return m, m.dockerAction("start "+c.Name, func(ctx context.Context) error {
+				return m.cli.StartContainer(ctx, id)
+			})
+		case "Stop":
+			m.statusMsg = "Stopping " + c.Name + "..."
+			m.pending[id] = "stopping"
+			return m, m.dockerAction("stop "+c.Name, func(ctx context.Context) error {
+				return m.cli.StopContainer(ctx, id)
+			})
+		case "Restart":
+			m.statusMsg = "Restarting " + c.Name + "..."
+			m.pending[id] = "restarting"
+			m.relogOnDone = id
+			return m, m.dockerAction("restart "+c.Name, func(ctx context.Context) error {
+				return m.cli.RestartContainer(ctx, id)
+			})
+		case "Kill":
+			m.confirm = &confirmAction{
+				prompt: "Kill container " + c.Name + "?",
+				cmd: m.dockerAction("kill "+c.Name, func(ctx context.Context) error {
+					return m.cli.KillContainer(ctx, id)
+				}),
+				pendingIDs: []string{id}, pendingLabel: "killing",
+			}
+			return m, nil
+		case "Remove":
+			if c.Status.IsUp() {
+				m.statusMsg = c.Name + " is running — stop it first ([s])"
+				return m, nil
+			}
+			m.confirm = &confirmAction{
+				prompt: "Remove container " + c.Name + "?",
+				cmd: m.dockerAction("remove "+c.Name, func(ctx context.Context) error {
+					return m.cli.RemoveContainer(ctx, id)
+				}),
+				pendingIDs: []string{id}, pendingLabel: "removing",
+			}
+			return m, nil
+		}
+	case TabImages:
+		img := m.images[m.selectedIndex]
+		// Remove by reference when tagged, so an image with several tags only loses this one.
+		ref := img.ID
+		if img.Name != "<none>" {
+			ref = img.Name + ":" + img.Tag
+		}
+		if action == "Remove Image" {
+			return ask("Remove image "+ref+"?", m.dockerAction("remove "+ref, func(ctx context.Context) error {
+				return m.cli.RemoveImage(ctx, ref)
+			}))
+		}
+	case TabVolumes:
+		name := m.volumes[m.selectedIndex].Name
+		if action == "Remove Volume" {
+			return ask("Remove volume "+name+"? Its data will be lost.", m.dockerAction("remove volume "+name, func(ctx context.Context) error {
+				return m.cli.RemoveVolume(ctx, name)
+			}))
+		}
+	case TabNetworks:
+		n := m.networks[m.selectedIndex]
+		if action == "Remove Network" {
+			return ask("Remove network "+n.Name+"?", m.dockerAction("remove network "+n.Name, func(ctx context.Context) error {
+				return m.cli.RemoveNetwork(ctx, n.ID)
+			}))
+		}
+	}
+	return m, nil
+}
+
+// detailScrollMax is the largest J/K offset for the image layer list.
+// (Container logs scroll separately; see scrollLogs.)
+func (m Model) detailScrollMax() int {
+	switch {
+	case m.activeTab == TabImages && m.selectedIndex < len(m.images):
+		return len(m.imageHistory[m.images[m.selectedIndex].ID]) - 1
+	}
+	return 0
+}
+
+// clampSelection keeps the selection valid after the list shrinks
+// (e.g. a container was removed outside DockLens).
+func (m *Model) clampSelection() {
+	n := m.currentListLen()
+	if m.selectedIndex >= n {
+		m.selectedIndex = n - 1
+	}
+	if m.selectedIndex < 0 {
+		m.selectedIndex = 0
+	}
+	if m.listScrollOffset > m.selectedIndex {
+		m.listScrollOffset = m.selectedIndex
+	}
+}
+
+func (m *Model) switchTab(t Tab) {
+	m.activeTab = t
+	m.selectedIndex = 0
+	m.listScrollOffset = 0
+	m.detailScrollOffset = 0
+}
+
+// keepSelectionVisible scrolls the list so the selected row is on screen.
+func (m *Model) keepSelectionVisible() {
+	visibleRows := m.listVisibleRows()
+	if m.selectedIndex >= m.listScrollOffset+visibleRows {
+		m.listScrollOffset = m.selectedIndex - visibleRows + 1
+	}
+	if m.selectedIndex < m.listScrollOffset {
+		m.listScrollOffset = m.selectedIndex
+	}
+}
+
+func (m Model) currentListLen() int {
+	switch m.activeTab {
+	case TabContainers:
+		return len(m.containerRows())
+	case TabImages:
+		return len(m.images)
+	case TabVolumes:
+		return len(m.volumes)
+	case TabNetworks:
+		return len(m.networks)
+	case TabSystem:
+		return 3
+	}
+	return 0
+}
+
+func (m Model) listVisibleRows() int {
+	// body (height-7) - panel borders (2) - list title, padding and divider (3)
+	if rows := m.height - 12; rows > 0 {
+		return rows
+	}
+	return 1
+}
