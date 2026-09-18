@@ -10,8 +10,7 @@ project_name: docklens
 # ─── Where the binary comes from ──────────────────────────────────────────────
 builds:
   - id: docklens
-    # Path to your main.go — adjust if yours is in a subdirectory like ./cmd/docklens
-    main: .
+    main: ./cmd/docklens
     binary: docklens
 
     # Inject build-time variables so `docklens --version` works
