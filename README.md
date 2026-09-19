@@ -18,6 +18,11 @@ Built entirely in Go, it interacts directly with the Docker Engine SDK to provid
 
 ## 🆕 Latest Upgrades
 
+- **🚀 v2.0.0 Release**: Compose groups, container up/down, live logs, container shell, and a restructured codebase.
+- **🧩 Compose Groups**: Containers grouped by Compose project, with start/stop/restart/kill/remove for the whole group.
+- **🐚 Container Shell**: `e` opens a shell in a new window of your current terminal, `E` in the same terminal.
+- **📡 Live Log Streaming**: Logs follow in real time; `f` pauses, `J`/`K` scroll back.
+- **⏯️ Container Up/Down**: Start, stop, restart and remove containers from the detail panel.
 - **🚀 v1.0.0 Release**: First public release with install script, version command, and all core features.
 - **🎬 Welcome Screen**: New startup page with DockLens branding, quick description, and `enter` to continue.
 - **👤 Developer Credits**: Welcome screen footer now includes developer, GitHub username, and contact email in a clean horizontal layout.
@@ -31,8 +36,10 @@ Built entirely in Go, it interacts directly with the Docker Engine SDK to provid
 ## ✨ Features
 
 - **🚢 Container Management**: View all containers (running and stopped) with real-time status badges.
+- **🐚 Container Shell**: Press `e` to open a shell (bash, or sh) inside a running container in a new terminal window, so DockLens stays on screen. `E` uses the current terminal (also the fallback over SSH). Set `DOCKLENS_TERMINAL` (e.g. `kitty` or `alacritty -e`) to choose the terminal app.
+- **🧩 Compose Groups**: Containers are grouped by Docker Compose project. Start, stop, restart, kill or remove a whole project at once.
 - **📊 Live Resource Monitoring**: Dynamic CPU and Memory usage percentages with visual progress bars.
-- **📜 Integrated Logs**: Scroll through recent container logs directly within the TUI.
+- **📜 Live Logs**: The selected container's logs stream in real time. Pause with `f`, scroll back with `J`/`K`.
 - **🖼️ Image Explorer**: List local Docker images, tags, and sizes.
 - **📦 Volume & Network Insights**: Simple overview of your Docker storage and networking layers.
 - **⚡ Auto-Refresh**: 3-second live refresh cycle keeps your view perfectly synced with the Docker daemon.
@@ -63,7 +70,8 @@ Built entirely in Go, it interacts directly with the Docker Engine SDK to provid
 ### Platform & Support
 
 - **Development environment:** This project was developed in an Arch Linux environment.
-- **Supported platforms:** For now it is supported only in iOS and Linux.
+- **Supported platforms:** Linux and macOS. Windows binaries are built but not yet tested, and the install script doesn't support Windows.
+- **Font:** Tab and menu icons use [Nerd Font](https://www.nerdfonts.com/) glyphs. Without a Nerd Font, some icons show as boxes.
 
 ---
 
@@ -106,13 +114,59 @@ docklens
 
 ---
 
+### Build from Source
+
+```bash
+git clone https://github.com/L-Jayawardhana/DockLens.git
+cd DockLens
+make run          # or: go run ./cmd/docklens
+make build        # builds ./docklens
+make check        # vet + tests + gofmt check (what CI runs)
+```
+
+---
+
+## 🗂️ Project Structure
+
+```
+cmd/docklens/      Entry point: flags, version, starts the TUI
+internal/docker/   Docker Engine access (containers, images, logs, prune…) — no UI code
+internal/ui/       Bubble Tea app — one file per tab plus update/view/commands
+  docker.go        The Docker interface the UI depends on (faked in tests)
+scripts/           Install script
+```
+
+---
+
 ## ⌨️ Controls
 
 | Key | Action |
 |-----|--------|
+| `tab` / `shift+tab`, `h` / `l` | Switch between tabs |
+| `1`–`5` | Jump to a tab |
+| `j` / `k` | Navigate items in the left panel |
+| `g` / `G` | Jump to first / last item |
+| `J` / `K` | Scroll logs (scrolling up pauses live follow) |
+| `f` | Pause / resume live logs |
+| `enter` / `space` | Open actions menu (logs, start, stop, restart, kill, remove) |
+| `s` | Start / stop the selected container (up / down) |
+| `r` | Restart the selected container |
+| `e` | Open a shell inside the running container in a **new terminal window** |
+| `E` | Open the shell in **this** terminal instead (`exit` returns to DockLens) |
+| `d` | Remove the selected container (must be stopped) |
+| `s` / `r` / `d` on a group | Start-stop / restart / remove every container in that Compose project |
+| `space` on a group | Collapse / expand the group |
+| `p` | System prune (System tab) |
+| `y` | Confirm a destructive action (kill, remove, prune) |
+| `esc` | Close menu |
+| `?` | Toggle help overlay |
+| `q` | Quit DockLens |
+
+-----|--------|
 | `tab` | Switch between Tabs (Containers, Images, etc.) |
 | `j` / `k` | Navigate items in the left panel |
-| `J` / `K` | Scroll through logs in the detail panel |
+| `J` / `K` | Scroll logs (scrolling up pauses live follow) |
+| `f` | Pause / resume live logs |
 | `enter` | Open actions menu for selected item |
 | `?` | Toggle help overlay |
 | `q` | Quit DockLens |
