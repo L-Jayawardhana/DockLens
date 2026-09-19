@@ -14,7 +14,7 @@ set -e  # Exit immediately if any command fails
 # ─── Configuration ─────────────────────────────────────────────────────────────
 REPO="L-Jayawardhana/DockLens"
 BINARY_NAME="docklens"
-INSTALL_DIR="/usr/local/bin"
+INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"  # override: curl ... | INSTALL_DIR=~/.local/bin sh
 
 # ─── Colors for output ────────────────────────────────────────────────────────
 RED='\033[0;31m'
@@ -107,12 +107,16 @@ main() {
 
   if [ -f "$TMP_DIR/checksums.txt" ]; then
     cd "$TMP_DIR"
+    grep " ${ARCHIVE_NAME}\$" checksums.txt > expected.sha256 || error "No checksum listed for $ARCHIVE_NAME"
     if command -v sha256sum > /dev/null 2>&1; then
-      grep "$ARCHIVE_NAME" checksums.txt | sha256sum -c - || error "Checksum verification failed!"
+      sha256sum -c expected.sha256 > /dev/null || error "Checksum verification failed!"
+      info "Checksum verified ✓"
     elif command -v shasum > /dev/null 2>&1; then
-      grep "$ARCHIVE_NAME" checksums.txt | shasum -a 256 -c - || error "Checksum verification failed!"
+      shasum -a 256 -c expected.sha256 > /dev/null || error "Checksum verification failed!"
+      info "Checksum verified ✓"
+    else
+      warn "Neither sha256sum nor shasum found. Skipping verification."
     fi
-    info "Checksum verified ✓"
     cd - > /dev/null
   fi
 
