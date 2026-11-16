@@ -123,12 +123,15 @@ main() {
   # Extract the binary
   tar -xzf "$TMP_DIR/$ARCHIVE_NAME" -C "$TMP_DIR"
 
-  # Install the binary
+  # Install the binary. The directory may not exist yet: macOS on Apple
+  # Silicon doesn't come with /usr/local/bin.
+  mkdir -p "$INSTALL_DIR" 2> /dev/null || true
   if [ -w "$INSTALL_DIR" ]; then
     mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
     chmod +x "$INSTALL_DIR/$BINARY_NAME"
   else
     info "Installing to $INSTALL_DIR (requires sudo)..."
+    sudo mkdir -p "$INSTALL_DIR"
     sudo mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
     sudo chmod +x "$INSTALL_DIR/$BINARY_NAME"
   fi
