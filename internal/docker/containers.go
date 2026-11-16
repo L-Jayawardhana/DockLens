@@ -21,6 +21,8 @@ const (
 	labelSupabaseWorkdir = "com.supabase.cli.workdir"
 )
 
+const statsTimeout = 5 * time.Second
+
 func firstLabel(labels map[string]string, keys ...string) string {
 	for _, k := range keys {
 		if v := labels[k]; v != "" {
@@ -104,7 +106,10 @@ func (c *Client) Containers(ctx context.Context, prev []Container) ([]Container,
 
 	// Fetch stats for running containers concurrently: each one-shot stats call
 	// is a separate round-trip to the daemon, so doing them serially makes the
-	// refresh scale linearly with the number of running containers.
+	// refresh scale linearly with the number of running containers. They get
+	// their own deadline: one stuck container must not hold up the list.
+	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
+	defer cancel()
 	var wg sync.WaitGroup
 	for i := range results {
 		if results[i].Status != StatusRunning {
