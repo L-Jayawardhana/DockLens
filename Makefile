@@ -12,6 +12,7 @@ build: ## Build ./docklens
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/docklens
 
 install: build ## Install to $(PREFIX)/bin so `docklens` runs this build (uses sudo if needed)
+	@mkdir -p "$(PREFIX)/bin" 2>/dev/null || sudo mkdir -p "$(PREFIX)/bin"
 	@if [ -w "$(PREFIX)/bin" ] && { [ ! -e "$(PREFIX)/bin/$(BINARY)" ] || [ -w "$(PREFIX)/bin/$(BINARY)" ]; }; then \
 		install -m 755 $(BINARY) $(PREFIX)/bin/$(BINARY); \
 	else \
