@@ -37,7 +37,9 @@ func (c *Client) FollowLogs(ctx context.Context, id, tail string, emit func([]Lo
 	defer rc.Close()
 
 	// Demultiplex into a pipe so stdout and stderr lines keep their order.
+	// Closing the reader on return unblocks the copier if it is mid-write.
 	pr, pw := io.Pipe()
+	defer pr.Close()
 	go func() {
 		var err error
 		if inspect.Config != nil && inspect.Config.Tty {
@@ -52,16 +54,23 @@ func (c *Client) FollowLogs(ctx context.Context, id, tail string, emit func([]Lo
 	scanErr := make(chan error, 1)
 	go func() {
 		defer close(lines)
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			select {
-			case lines <- sc.Text():
-			case <-ctx.Done():
+		r := bufio.NewReaderSize(pr, 64*1024)
+		for {
+			line, err := readLine(r)
+			if line != "" {
+				select {
+				case lines <- line:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err != nil {
+				if err != io.EOF {
+					scanErr <- err
+				}
 				return
 			}
 		}
-		scanErr <- sc.Err()
 	}()
 
 	ticker := time.NewTicker(logFlushEvery)
@@ -100,6 +109,17 @@ func (c *Client) FollowLogs(ctx context.Context, id, tail string, emit func([]Lo
 			}
 		}
 	}
+}
+
+// readLine reads up to the next newline. A line longer than r's buffer is cut
+// to that length; far more than fits on a screen.
+func readLine(r *bufio.Reader) (string, error) {
+	chunk, err := r.ReadSlice('\n')
+	line := string(chunk)
+	for err == bufio.ErrBufferFull {
+		_, err = r.ReadSlice('\n')
+	}
+	return strings.TrimSuffix(line, "\n"), err
 }
 
 // parseLogLine splits the RFC3339Nano timestamp Docker prefixes to each line

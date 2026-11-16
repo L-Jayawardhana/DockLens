@@ -1,6 +1,9 @@
 package docker
 
 import (
+	"bufio"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
@@ -50,6 +53,21 @@ func TestParseLogLine(t *testing.T) {
 	}
 	if l := parseLogLine("no timestamp here"); l.Text != "no timestamp here" {
 		t.Errorf("got %+v", l)
+	}
+}
+
+func TestReadLineCutsLongLines(t *testing.T) {
+	r := bufio.NewReaderSize(strings.NewReader(strings.Repeat("x", 100)+"\nnext\n\nlast"), 16)
+	var got []string
+	for {
+		line, err := readLine(r)
+		got = append(got, line)
+		if err != nil {
+			break
+		}
+	}
+	if want := []string{strings.Repeat("x", 16), "next", "", "last"}; !slices.Equal(got, want) {
+		t.Errorf("got %q; want %q", got, want)
 	}
 }
 
