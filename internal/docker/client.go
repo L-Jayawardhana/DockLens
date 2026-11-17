@@ -3,30 +3,57 @@ package docker
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/docker/docker/api/types/build"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
+	"github.com/docker/go-connections/tlsconfig"
 )
 
 // Client is a connection to the Docker daemon.
 type Client struct {
 	cli *client.Client
+	ep  endpoint
 }
 
-// New connects using the standard Docker environment (DOCKER_HOST etc.).
+// New connects to the daemon the docker CLI would use: $DOCKER_HOST, the
+// active Docker context, or the default socket (see host.go).
 func New() (*Client, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	ep, err := resolveEndpoint()
 	if err != nil {
 		return nil, err
 	}
-	return &Client{cli: cli}, nil
+	var opts []client.Opt
+	if ep.useTLS {
+		tlsCfg, err := tlsconfig.Client(tlsconfig.Options{
+			CAFile: ep.ca, CertFile: ep.cert, KeyFile: ep.key,
+			InsecureSkipVerify: ep.skipVerify,
+			ExclusiveRootPools: ep.ca != "",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("TLS settings for %s: %w", ep.host, err)
+		}
+		opts = append(opts, client.WithHTTPClient(&http.Client{
+			Transport:     &http.Transport{TLSClientConfig: tlsCfg},
+			CheckRedirect: client.CheckRedirect,
+		}))
+	}
+	opts = append(opts, client.WithHost(ep.host), client.WithVersionFromEnv(), client.WithAPIVersionNegotiation())
+	cli, err := client.NewClientWithOpts(opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{cli: cli, ep: ep}, nil
 }
 
 func (c *Client) Close() error       { return c.cli.Close() }
 func (c *Client) DaemonHost() string { return c.cli.DaemonHost() }
+
+// CLI returns the docker CLI settings that reach the same daemon.
+func (c *Client) CLI() CLIConfig { return c.ep.cli() }
 
 func (c *Client) StartContainer(ctx context.Context, id string) error {
 	return c.cli.ContainerStart(ctx, id, container.StartOptions{})
