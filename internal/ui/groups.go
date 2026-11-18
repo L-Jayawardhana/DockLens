@@ -267,7 +267,7 @@ func (m Model) runGroupAction(action, group string) (tea.Model, tea.Cmd) {
 
 // groupColor is green when every container is up, red when none is, yellow
 // when mixed.
-func groupColor(up, total int) lipgloss.Color {
+func groupColor(up, total int) lipgloss.TerminalColor {
 	switch {
 	case total > 0 && up == total:
 		return colorGreen

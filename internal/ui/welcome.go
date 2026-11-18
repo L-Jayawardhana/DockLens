@@ -6,7 +6,7 @@ import (
 
 func (m Model) renderWelcomePage() string {
 	logoStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#00f0f9")).
+		Foreground(colorCyan).
 		Padding(1, 2)
 
 	desc := lipgloss.NewStyle().

@@ -200,7 +200,7 @@ func (m Model) renderContainerActions(c docker.Container, busy bool, w int) stri
 // actionBtn is one key in an actions bar, with a shorter label for narrow panels.
 type actionBtn struct {
 	key, label, short string
-	color             lipgloss.Color
+	color             lipgloss.TerminalColor
 }
 
 // actionRow is a titled row of buttons, e.g. ACTIONS or SHELL.
@@ -270,7 +270,7 @@ func renderActionGrid(rows []actionRow, w int) string {
 }
 
 // actionButton renders a key badge followed by its label, e.g. [s] Stop.
-func actionButton(key, label string, color lipgloss.Color) string {
+func actionButton(key, label string, color lipgloss.TerminalColor) string {
 	return lipgloss.NewStyle().Foreground(colorBg).Background(color).Bold(true).Render(" "+key+" ") +
 		lipgloss.NewStyle().Foreground(color).Bold(true).Render(" "+label)
 }

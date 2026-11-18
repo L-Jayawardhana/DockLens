@@ -5,19 +5,20 @@ import (
 )
 
 var (
-	// Color palette
-	colorCyan      = lipgloss.Color("#00f5f9ff")
-	colorDimCyan   = lipgloss.Color("#006e73")
-	colorGreen     = lipgloss.Color("#00e5a0")
-	colorYellow    = lipgloss.Color("#f5c542")
-	colorRed       = lipgloss.Color("#ff5f5f")
-	colorGray      = lipgloss.Color("#4a4a5a")
-	colorLightGray = lipgloss.Color("#8888aa")
-	colorWhite     = lipgloss.Color("#e8e8f0")
-	colorBg        = lipgloss.Color("#0d0d14")
-	colorBgPanel   = lipgloss.Color("#12121c")
-	colorBorder    = lipgloss.Color("#1e1e30")
-	colorAccent    = lipgloss.Color("#7c3aed")
+	// Color palette. Light is used on terminals with a light background, such
+	// as macOS Terminal's default theme in light mode.
+	colorCyan      = lipgloss.AdaptiveColor{Light: "#00707a", Dark: "#00f5f9"}
+	colorDimCyan   = lipgloss.AdaptiveColor{Light: "#3a7378", Dark: "#006e73"}
+	colorGreen     = lipgloss.AdaptiveColor{Light: "#007a4d", Dark: "#00e5a0"}
+	colorYellow    = lipgloss.AdaptiveColor{Light: "#8a5a00", Dark: "#f5c542"}
+	colorRed       = lipgloss.AdaptiveColor{Light: "#c4242b", Dark: "#ff5f5f"}
+	colorGray      = lipgloss.AdaptiveColor{Light: "#666676", Dark: "#4a4a5a"}
+	colorLightGray = lipgloss.AdaptiveColor{Light: "#5a5a78", Dark: "#8888aa"}
+	colorWhite     = lipgloss.AdaptiveColor{Light: "#1c1c28", Dark: "#e8e8f0"}
+	colorBg        = lipgloss.AdaptiveColor{Light: "#ffffff", Dark: "#0d0d14"}
+	colorBgPanel   = lipgloss.AdaptiveColor{Light: "#ffffff", Dark: "#12121c"}
+	colorBorder    = lipgloss.AdaptiveColor{Light: "#c4c4d4", Dark: "#1e1e30"}
+	colorAccent    = lipgloss.AdaptiveColor{Light: "#6d28d9", Dark: "#7c3aed"}
 
 	// Base styles
 	baseStyle = lipgloss.NewStyle().
@@ -173,7 +174,7 @@ var (
 
 	// Context menu
 	contextMenuStyle = lipgloss.NewStyle().
-				Background(lipgloss.Color("#1a1a2e")).
+				Background(lipgloss.AdaptiveColor{Light: "#f0f0f6", Dark: "#1a1a2e"}).
 				Border(lipgloss.RoundedBorder(), true).
 				BorderForeground(colorAccent).
 				PaddingLeft(1).
