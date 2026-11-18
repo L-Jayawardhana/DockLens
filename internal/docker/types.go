@@ -105,6 +105,18 @@ type SystemInfo struct {
 	Reclaimable    int64
 }
 
+// DiskUsage is `docker system df`, in bytes.
+type DiskUsage struct {
+	Images      int64
+	Volumes     int64
+	BuildCache  int64
+	Reclaimable int64
+
+	VolumeSizes map[string]int64 // by volume name
+}
+
+func (d DiskUsage) Total() int64 { return d.Images + d.Volumes + d.BuildCache }
+
 // PruneReport summarizes a system prune.
 type PruneReport struct {
 	Removed   int

@@ -87,3 +87,53 @@ func (c *Client) SystemInfo(ctx context.Context) (SystemInfo, error) {
 		Reclaimable:    reclaimableSize,
 	}, nil
 }
+
+// DiskUsage returns what `docker system df` reports. The daemon walks every
+// image and volume to answer, which can take many seconds, so don't call it on
+// every refresh.
+func (c *Client) DiskUsage(ctx context.Context) (DiskUsage, error) {
+	du, err := c.cli.DiskUsage(ctx, types.DiskUsageOptions{})
+	if err != nil {
+		return DiskUsage{}, err
+	}
+	return summarizeDiskUsage(du), nil
+}
+
+// summarizeDiskUsage adds up disk usage. Image sizes can't just be summed,
+// because images share layers. Reclaimable counts shared layers that no used
+// image needs, so it can be higher than the per-image sum in recent versions
+// of `docker system df`.
+func summarizeDiskUsage(du types.DiskUsage) DiskUsage {
+	out := DiskUsage{Images: du.LayersSize, VolumeSizes: map[string]int64{}}
+
+	var imagesInUse int64
+	for _, img := range du.Images {
+		if img == nil || img.Containers == 0 || img.Size < 0 || img.SharedSize < 0 {
+			continue
+		}
+		imagesInUse += img.Size - img.SharedSize
+	}
+	out.Reclaimable += max(du.LayersSize-imagesInUse, 0)
+
+	for _, vol := range du.Volumes {
+		if vol == nil || vol.UsageData == nil || vol.UsageData.Size < 0 {
+			continue
+		}
+		out.VolumeSizes[vol.Name] = vol.UsageData.Size
+		out.Volumes += vol.UsageData.Size
+		if vol.UsageData.RefCount == 0 {
+			out.Reclaimable += vol.UsageData.Size
+		}
+	}
+
+	for _, cache := range du.BuildCache {
+		if cache == nil || cache.Shared {
+			continue
+		}
+		out.BuildCache += cache.Size
+		if !cache.InUse {
+			out.Reclaimable += cache.Size
+		}
+	}
+	return out
+}
