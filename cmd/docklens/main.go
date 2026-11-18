@@ -6,6 +6,7 @@ import (
 	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/L-Jayawardhana/DockLens/internal/docker"
 	"github.com/L-Jayawardhana/DockLens/internal/ui"
@@ -22,6 +23,15 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
 		fmt.Printf("docklens %s (%s, built %s)\n", Version, Commit, BuildDate)
 		return
+	}
+
+	// The terminal's background is detected automatically, but some setups
+	// (e.g. tmux) hide it; let the user say which colors to use.
+	switch os.Getenv("DOCKLENS_THEME") {
+	case "light":
+		lipgloss.SetHasDarkBackground(false)
+	case "dark":
+		lipgloss.SetHasDarkBackground(true)
 	}
 
 	// Pass a nil interface (not a nil *docker.Client) when connecting fails,
