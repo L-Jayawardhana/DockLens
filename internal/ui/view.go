@@ -57,9 +57,9 @@ func (m Model) renderHeader() string {
 	var right string
 	switch {
 	case m.lastErr != "":
-		right = lipgloss.NewStyle().Foreground(colorRed).Render(truncate("✖ "+m.lastErr, maxRight))
+		right = lipgloss.NewStyle().Foreground(colorRed).Render(truncate("✖ "+sanitizeLine(m.lastErr), maxRight))
 	case m.statusMsg != "":
-		right = lipgloss.NewStyle().Foreground(colorYellow).Render(truncate(m.statusMsg, maxRight))
+		right = lipgloss.NewStyle().Foreground(colorYellow).Render(truncate(sanitizeLine(m.statusMsg), maxRight))
 	default:
 		right = lipgloss.NewStyle().Foreground(colorDimCyan).Render(truncate("⬡ "+host, maxRight))
 	}

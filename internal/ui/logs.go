@@ -105,7 +105,10 @@ func (m *Model) handleLogLines(msg logLinesMsg) tea.Cmd {
 	if m.logStream == nil || msg.gen != m.logStream.gen {
 		return nil // stale batch from a cancelled stream
 	}
-	m.logLines = append(m.logLines, msg.lines...)
+	for _, l := range msg.lines {
+		l.Text = sanitizeLine(l.Text)
+		m.logLines = append(m.logLines, l)
+	}
 	if extra := len(m.logLines) - logBufferLimit; extra > 0 {
 		m.logLines = append([]docker.LogLine(nil), m.logLines[extra:]...)
 	}

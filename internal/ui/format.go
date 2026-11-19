@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -19,6 +20,27 @@ func fitBox(s string, w, h int) string {
 		lines[i] = ansi.Truncate(l, w, "")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// sanitizeLine makes text from a container safe to print on one line. Escape
+// sequences and control characters would otherwise move the cursor or clear
+// parts of the screen. For progress output that redraws itself with carriage
+// returns, only the final state is kept, as a terminal would show.
+func sanitizeLine(s string) string {
+	s = strings.TrimRight(ansi.Strip(s), "\r\n")
+	if i := strings.LastIndexByte(s, '\r'); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.ReplaceAll(s, "\t", "    ")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func truncate(s string, max int) string {

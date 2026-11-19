@@ -105,7 +105,7 @@ func (m Model) renderSystemDashboard(w, h int) string {
 		Render("  System Prune  [p]  — removes all unused data")
 	sb.WriteString(pruneBtn)
 	if m.statusMsg != "" {
-		sb.WriteString("\n\n" + keyDescStyle.Render("  "+m.statusMsg))
+		sb.WriteString("\n\n" + keyDescStyle.Render("  "+sanitizeLine(m.statusMsg)))
 	}
 
 	_ = h
@@ -136,7 +136,7 @@ func (m Model) renderSystemDiskUsage(w, h int) string {
 
 	sb.WriteString("\n" + keyDescStyle.Render("  Auto-refresh every 3s"))
 	if m.statusMsg != "" {
-		sb.WriteString("\n" + keyDescStyle.Render("  "+m.statusMsg))
+		sb.WriteString("\n" + keyDescStyle.Render("  "+sanitizeLine(m.statusMsg)))
 	}
 
 	_ = h
@@ -164,7 +164,7 @@ func (m Model) renderSystemPrune(w, h int) string {
 	sb.WriteString(btn)
 
 	if m.statusMsg != "" {
-		sb.WriteString("\n\n" + keyDescStyle.Render("  "+m.statusMsg))
+		sb.WriteString("\n\n" + keyDescStyle.Render("  "+sanitizeLine(m.statusMsg)))
 	}
 
 	_ = h

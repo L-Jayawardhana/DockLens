@@ -107,6 +107,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case historyMsg:
+		for i := range msg.layers {
+			msg.layers[i].CreatedBy = sanitizeLine(msg.layers[i].CreatedBy)
+		}
 		m.imageHistory[msg.id] = msg.layers
 
 	case systemPruneDoneMsg:
