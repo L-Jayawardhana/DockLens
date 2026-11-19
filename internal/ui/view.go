@@ -8,11 +8,22 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Below this size the panels have no room for content.
+const minWidth, minHeight = 40, 12
+
 func (m Model) View() string {
 	if m.width == 0 {
 		return "Loading..."
 	}
+	view := "Terminal too small"
+	if m.width >= minWidth && m.height >= minHeight {
+		view = m.renderView()
+	}
+	// A line too many would push the header off screen.
+	return fitBox(view, m.width, m.height)
+}
 
+func (m Model) renderView() string {
 	if m.showLogo {
 		return m.renderWelcomePage()
 	}
@@ -87,14 +98,15 @@ func (m Model) renderTabBar() string {
 	}
 
 	bar := lipgloss.JoinHorizontal(lipgloss.Bottom, tabs...)
-	return tabBarStyle.Width(m.width).Render(bar)
+	// Clip rather than wrap when the terminal is too narrow for every tab.
+	return tabBarStyle.Width(m.width).Render(fitBox(bar, m.width-1, lipgloss.Height(bar)))
 }
 
 func (m Model) renderBody() string {
 	bodyHeight := m.height - 7 // header + tabbar + footer + some padding
 
 	leftWidth := m.width * 30 / 100
-	rightWidth := m.width - leftWidth - 3
+	rightWidth := m.width - leftWidth - 5 // both panels' side borders and the gap
 
 	// Clip content to the panel so a long list or detail view can never grow
 	// the body past the terminal and push the header and tabs off screen.
@@ -125,8 +137,11 @@ func (m Model) renderLeftPanel(w, h int) string {
 				up++
 			}
 		}
-		titleText += lipgloss.NewStyle().Foreground(colorGray).Bold(false).
-			Render(fmt.Sprintf("  %d up · %d down", up, len(m.containers)-up))
+		count := fmt.Sprintf("  %d up · %d down", up, len(m.containers)-up)
+		if lipgloss.Width(titleText+count) > w {
+			count = fmt.Sprintf("  %d/%d", up, len(m.containers))
+		}
+		titleText += lipgloss.NewStyle().Foreground(colorGray).Bold(false).Render(count)
 	}
 	title := panelTitleStyle.Render(titleText)
 	lines = append(lines, title)

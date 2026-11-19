@@ -12,6 +12,7 @@ import (
 // fitBox clips rendered content to at most h lines of w cells each, keeping
 // ANSI styling intact.
 func fitBox(s string, w, h int) string {
+	w, h = max(w, 0), max(h, 0)
 	lines := strings.Split(s, "\n")
 	if len(lines) > h {
 		lines = lines[:h]

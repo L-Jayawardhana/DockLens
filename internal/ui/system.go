@@ -8,7 +8,7 @@ import (
 )
 
 func (m Model) renderSystemList(w, h int) []string {
-	items := []string{"  Docker Daemon Info", "  Disk Usage (df)", "  System Prune"}
+	items := []string{"  Daemon Info", "  Disk Usage (df)", "  System Prune"}
 	var lines []string
 	for i, item := range items {
 		if i == m.selectedIndex {
@@ -47,12 +47,14 @@ func (m Model) renderSystemDashboard(w, h int) string {
 		{"RECLAIMABLE", formatBytes(s.Reclaimable)},
 	}
 
+	// Four cards in a row, or two rows of two when the panel is narrow. Each
+	// card's border adds 2 columns.
 	var cardParts []string
-	gap := 1
-	cardW := (w - gap*(len(cards)-1) - 8) / len(cards)
-	if cardW < 12 {
-		cardW = 12
+	perRow := len(cards)
+	if w/perRow-2 < 14 {
+		perRow = 2
 	}
+	cardW := max(w/perRow-2, 12)
 	cardStyle := dashboardBoxStyle.Padding(0, 0)
 	for _, c := range cards {
 		box := cardStyle.Width(cardW).Render(
@@ -61,7 +63,10 @@ func (m Model) renderSystemDashboard(w, h int) string {
 		)
 		cardParts = append(cardParts, box)
 	}
-	sb.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cardParts...) + "\n\n")
+	for i := 0; i < len(cardParts); i += perRow {
+		sb.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cardParts[i:i+perRow]...) + "\n")
+	}
+	sb.WriteString("\n")
 
 	// Daemon info
 	sb.WriteString(detailSectionStyle.Render("  DAEMON INFO") + "\n")

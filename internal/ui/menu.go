@@ -41,6 +41,9 @@ func (m Model) renderWithContextMenu(header, tabBar, body, footer string) string
 		keyDescStyle.Render("[esc] close")
 
 	menu := contextMenuStyle.Render(menuContent)
+	if lipgloss.Height(menu) > lipgloss.Height(body) {
+		menu = contextMenuStyle.Render(strings.Join(menuLines, "\n")) // short terminal: just the actions
+	}
 
 	// Show the menu centered in the body area. (Slicing the rendered body
 	// string would cut through ANSI escapes and multi-byte runes.)
