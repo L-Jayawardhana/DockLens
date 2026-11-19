@@ -47,15 +47,14 @@ func truncate(s string, max int) string {
 	if max <= 0 {
 		return ""
 	}
-	// Work on runes so multi-byte characters are never split.
-	r := []rune(s)
-	if len(r) <= max {
+	// Measure in terminal cells: some characters take up two.
+	if ansi.StringWidth(s) <= max {
 		return s
 	}
 	if max <= 3 {
-		return string(r[:max])
+		return ansi.Truncate(s, max, "")
 	}
-	return string(r[:max-3]) + "..."
+	return ansi.Truncate(s, max, "...")
 }
 
 func formatBytes(b int64) string {
