@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
-func (m Model) renderHelp() string {
+// helpLines returns the help text, one entry per line.
+func helpLines() []string {
 	sections := []struct {
 		title string
 		keys  [][]string
@@ -46,16 +48,53 @@ func (m Model) renderHelp() string {
 	for _, section := range sections {
 		sb.WriteString(detailSectionStyle.Render("  "+section.title) + "\n")
 		for _, kv := range section.keys {
-			k := lipgloss.NewStyle().Foreground(colorCyan).Width(24).Render(kv[0])
+			k := lipgloss.NewStyle().Foreground(colorCyan).Width(20).Render(kv[0])
 			d := lipgloss.NewStyle().Foreground(colorWhite).Render(kv[1])
 			sb.WriteString(fmt.Sprintf("  %s  %s\n", k, d))
 		}
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString(keyDescStyle.Render("  Press any key to close"))
+	return strings.Split(strings.TrimRight(sb.String(), "\n"), "\n")
+}
 
-	content := helpOverlayStyle.Render(sb.String())
+// helpVisibleRows is how many help lines fit: the overlay's border and
+// padding take 4 rows, the blank line and hint below the text 2.
+func (m Model) helpVisibleRows() int { return max(m.height-6, 1) }
+
+// helpScrollMax is the largest scroll offset; 0 when everything fits.
+func (m Model) helpScrollMax() int { return max(len(helpLines())-m.helpVisibleRows(), 0) }
+
+// handleHelpKey scrolls the help when it doesn't fit; other keys close it.
+func (m Model) handleHelpKey(msg tea.KeyMsg) Model {
+	if limit := m.helpScrollMax(); limit > 0 {
+		switch msg.String() {
+		case "j", "J", "down":
+			m.helpScroll = min(m.helpScroll+1, limit)
+			return m
+		case "k", "K", "up":
+			m.helpScroll = max(m.helpScroll-1, 0)
+			return m
+		}
+	}
+	m.showHelp = false
+	return m
+}
+
+func (m Model) renderHelp() string {
+	lines := helpLines()
+	hint := "  Press any key to close"
+	if limit := m.helpScrollMax(); limit > 0 {
+		hint = "  [j/k] scroll  any other key closes"
+		start := min(m.helpScroll, limit)
+		visible := lines[start : start+m.helpVisibleRows()]
+		// Keep the box from changing width while scrolling.
+		width := lipgloss.Width(strings.Join(lines, "\n"))
+		lines = append([]string(nil), visible...)
+		lines[0] += strings.Repeat(" ", width-lipgloss.Width(lines[0]))
+	}
+	text := strings.Join(lines, "\n") + "\n\n" + keyDescStyle.Render(hint)
+	content := helpOverlayStyle.Render(text)
 
 	// Center in terminal
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)

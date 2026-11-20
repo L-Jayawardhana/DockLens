@@ -25,8 +25,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleConfirmKey(msg)
 		}
 		if m.showHelp {
-			m.showHelp = false
-			return m, nil
+			return m.handleHelpKey(msg), nil
 		}
 		if m.showContextMenu {
 			return m.handleContextMenuKey(msg)
@@ -145,7 +144,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "?":
-		m.showHelp = !m.showHelp
+		m.showHelp = true
+		m.helpScroll = 0
 
 	// Tab switching
 	case "tab", "l", "right":

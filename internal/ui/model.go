@@ -50,6 +50,7 @@ type Model struct {
 	statusMsg       string
 	lastErr         string
 	confirm         *confirmAction
+	helpScroll      int
 	fetching        bool
 
 	// Image layer history, keyed by image ID. A present key with a nil value

@@ -10,11 +10,50 @@ import (
 	"github.com/L-Jayawardhana/DockLens/internal/docker"
 )
 
+func TestViewFitsTerminal(t *testing.T) {
+	for _, size := range [][2]int{{60, 20}, {80, 24}, {100, 30}, {160, 50}} {
+		m := newTestModel(composeFake())
+		m.width, m.height = size[0], size[1]
+		check := func(what string, m Model) {
+			t.Helper()
+			v := m.View()
+			if w, h := lipgloss.Width(v), lipgloss.Height(v); w > m.width || h > m.height {
+				t.Errorf("%s at %v: view is %dx%d", what, size, w, h)
+			}
+		}
+		for _, tab := range []string{"1", "2", "3", "4", "5"} {
+			check("tab "+tab, press(m, tab))
+		}
+		check("container", press(m, "j"))
+		if size[0] >= 80 {
+			check("help", press(m, "?"))
+		}
+	}
+}
+
 func TestLogsVisibleAt80x24(t *testing.T) {
 	m := newTestModel(&fakeDocker{containers: []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusRunning}}})
 	m.width, m.height = 80, 24
 	if v := ansi.Strip(m.View()); !strings.Contains(v, "hello from fake") || !strings.Contains(v, "[f] pause") {
 		t.Errorf("logs or key hints missing:\n%s", v)
+	}
+}
+
+func TestHelpScrollsWhenTooTall(t *testing.T) {
+	m := newTestModel(&fakeDocker{})
+	m.width, m.height = 80, 24
+	m = press(m, "?")
+	if v := m.View(); !strings.Contains(v, "Keyboard Reference") || strings.Contains(v, "ctrl+c") {
+		t.Error("help should start at the top")
+	}
+	for i := 0; i < 50; i++ {
+		m = press(m, "j")
+	}
+	if !m.showHelp || !strings.Contains(m.View(), "ctrl+c") {
+		t.Error("help should scroll to its last line")
+	}
+	if m = press(m, "x"); m.showHelp {
+		t.Error("other keys should close the help")
 	}
 }
 
