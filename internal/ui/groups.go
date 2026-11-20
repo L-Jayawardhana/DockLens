@@ -359,7 +359,11 @@ func (m Model) renderGroupDetail(group string, w, h int) string {
 	}
 
 	sb.WriteString("\n" + dividerStyle.Render(strings.Repeat("─", w)) + "\n")
-	sb.WriteString(keyDescStyle.Render("  [enter] group actions  [space] collapse/expand  [j] open a container"))
+	hint := "  [enter] group actions  [space] collapse/expand  [j] open a container"
+	if lipgloss.Width(hint) > w {
+		hint = "  [enter] actions  [space] collapse/expand"
+	}
+	sb.WriteString(keyDescStyle.Render(hint))
 	return sb.String()
 }
 

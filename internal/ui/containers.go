@@ -11,7 +11,7 @@ import (
 func (m Model) renderContainerList(w, h int) []string {
 	var lines []string
 	if len(m.containers) == 0 {
-		lines = append(lines, listItemStyle.Width(w).Render("  no containers found"))
+		lines = append(lines, listItemStyle.Width(w).Render("  no containers"))
 		return lines
 	}
 	indent := ""
@@ -66,6 +66,14 @@ func (m Model) renderContainerDetail(w, h int) string {
 	var sb strings.Builder
 	c := m.containers[r.idx]
 
+	// On short terminals (such as the usual default of 80x24), drop the
+	// spacing and secondary details so that some log lines stay visible.
+	compact := h < 26
+	section, gap := detailSectionStyle, "\n"
+	if compact {
+		section, gap = section.MarginTop(0), ""
+	}
+
 	// Selected container details
 	badge := renderStatusBadge(c.Status)
 	pendingLabel, busy := m.pending[c.ID]
@@ -73,11 +81,15 @@ func (m Model) renderContainerDetail(w, h int) string {
 		badge = lipgloss.NewStyle().Foreground(colorBg).Background(colorYellow).
 			Bold(true).Padding(0, 1).Render("◌ " + strings.ToUpper(pendingLabel) + "…")
 	}
-	sb.WriteString(detailSectionStyle.Render("  DETAILED INFO: "+c.Name) + "  " + badge + "\n")
+	title := c.Name
+	if !compact {
+		title = "DETAILED INFO: " + title
+	}
+	sb.WriteString(section.Render("  "+title) + "  " + badge + "\n")
 	sb.WriteString(dividerStyle.Render(strings.Repeat("─", w)) + "\n")
 
 	// Actions bar: the main way to bring this container up or down.
-	sb.WriteString(m.renderContainerActions(c, busy, w) + "\n\n")
+	sb.WriteString(m.renderContainerActions(c, busy, w) + "\n" + gap)
 
 	// Stats row
 	if c.Status == docker.StatusRunning {
@@ -90,11 +102,11 @@ func (m Model) renderContainerDetail(w, h int) string {
 
 		sb.WriteString(fmt.Sprintf("  %s CPU   %s  %.1f%%\n",
 			metricLabelStyle.Render(""), cpuBar, c.CPU))
-		sb.WriteString(fmt.Sprintf("  %s MEM   %s  %.1f / %.0f MiB\n\n",
+		sb.WriteString(fmt.Sprintf("  %s MEM   %s  %.1f / %.0f MiB\n"+gap,
 			metricLabelStyle.Render(""), memBar, c.Memory, c.MemMax))
 	} else {
 		sb.WriteString(lipgloss.NewStyle().Foreground(colorGray).
-			Render("  Container is not running — no live CPU / memory stats.") + "\n\n\n")
+			Render("  Not running — no live CPU / memory stats.") + "\n" + gap + gap)
 	}
 
 	// Info table
@@ -110,17 +122,23 @@ func (m Model) renderContainerDetail(w, h int) string {
 		if row[1] == "" && row[0] == "Project" {
 			continue
 		}
+		if compact && row[0] != "Image" && row[0] != "Ports" {
+			continue
+		}
 		key := detailKeyStyle.Render(row[0])
 		val := detailValStyle.Render(row[1])
 		sb.WriteString(fmt.Sprintf("  %s  %s\n", key, val))
 	}
 
 	// Logs
-	sb.WriteString("\n" + detailSectionStyle.Render("  LOGS") + "  " + m.renderLogState(c) + "\n")
+	sb.WriteString(gap + section.Render("  LOGS") + "  " + m.renderLogState(c) + "\n")
 	sb.WriteString(dividerStyle.Render(strings.Repeat("─", w)) + "\n")
 
 	usedLines := strings.Count(sb.String(), "\n")
-	totalVisibleLogs := h - usedLines - 2 // 2 lines for hints at the bottom
+	totalVisibleLogs := h - usedLines - 3 // blank line, divider and hints at the bottom
+	if compact {
+		totalVisibleLogs = h - usedLines - 1 // hints only
+	}
 	if totalVisibleLogs < 0 {
 		totalVisibleLogs = 0
 	}
@@ -145,12 +163,18 @@ func (m Model) renderContainerDetail(w, h int) string {
 	}
 
 	// Key hints
-	sb.WriteString("\n" + dividerStyle.Render(strings.Repeat("─", w)) + "\n")
+	if !compact {
+		sb.WriteString("\n" + dividerStyle.Render(strings.Repeat("─", w)) + "\n")
+	}
 	follow := "[f] pause"
 	if m.logPaused {
 		follow = "[f] follow"
 	}
-	sb.WriteString(keyDescStyle.Render("  [enter] more actions  [J/K] scroll logs  " + follow))
+	hint := "  [enter] more actions  [J/K] scroll logs  " + follow
+	if lipgloss.Width(hint) > w {
+		hint = "  [enter] actions  [J/K] scroll  " + follow
+	}
+	sb.WriteString(keyDescStyle.Render(hint))
 
 	return sb.String()
 }
