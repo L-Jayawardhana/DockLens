@@ -18,6 +18,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.keepSelectionVisible()
 
 	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
 		if m.showLogo {
 			return m.handleWelcomeKey(msg)
 		}
@@ -290,8 +293,6 @@ func (m Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.pending[id] = c.pendingLabel
 		}
 		return m, c.cmd
-	case "ctrl+c":
-		return m, tea.Quit
 	}
 	m.statusMsg = "Cancelled"
 	return m, nil

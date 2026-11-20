@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
@@ -100,5 +101,17 @@ func TestConfirmShowsKeys(t *testing.T) {
 	m.confirm = &confirmAction{prompt: "Remove volume " + strings.Repeat("x", 64) + "?"}
 	if v := ansi.Strip(m.View()); !strings.Contains(v, "yes  other keys: no") {
 		t.Errorf("no way to answer:\n%s", v)
+	}
+}
+
+func TestCtrlCQuitsFromOverlays(t *testing.T) {
+	m := newTestModel(composeFake())
+	m.showHelp = true
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatal("ctrl+c ignored")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("ctrl+c should quit")
 	}
 }
