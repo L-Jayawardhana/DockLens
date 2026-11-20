@@ -198,14 +198,23 @@ func (m Model) renderFooter() string {
 
 	content := strings.Join(parts, "  ")
 	if m.confirm != nil {
-		content = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Render("⚠ "+m.confirm.prompt) +
-			"  " + keyStyle.Render(" y ") + keyDescStyle.Render(" confirm  any other key cancels")
+		content = "" // filled in below, once the available width is known
 	}
 	right := lipgloss.NewStyle().Foreground(colorGray).Render(fmt.Sprintf("[%d/%d]",
 		m.selectedIndex+1, m.currentListLen()))
 
 	// Keep the footer on one line on narrow terminals (4 = horizontal padding).
-	if maxContent := m.width - lipgloss.Width(right) - 5; lipgloss.Width(content) > maxContent {
+	maxContent := m.width - lipgloss.Width(right) - 5
+	if m.confirm != nil {
+		// Shorten the question, never the keys that answer it.
+		hint := "  " + keyStyle.Render(" y ") + keyDescStyle.Render(" confirm  any other key cancels")
+		if m.width < 100 {
+			hint = "  " + keyStyle.Render(" y ") + keyDescStyle.Render(" yes  other keys: no")
+		}
+		content = lipgloss.NewStyle().Foreground(colorRed).Bold(true).
+			Render(truncate("⚠ "+m.confirm.prompt, maxContent-lipgloss.Width(hint))) + hint
+	}
+	if lipgloss.Width(content) > maxContent {
 		content = ansi.Truncate(content, max(maxContent, 0), "…")
 	}
 	pad := m.width - lipgloss.Width(content) - lipgloss.Width(right) - 4

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/L-Jayawardhana/DockLens/internal/docker"
@@ -31,5 +32,34 @@ func TestSanitizeLine(t *testing.T) {
 		if got := sanitizeLine(in); got != want {
 			t.Errorf("sanitizeLine(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func TestAnySizeRenders(t *testing.T) {
+	m := newTestModel(composeFake())
+	m.lastErr = "first line\nsecond line"
+	menu, confirm := m, m
+	menu.showContextMenu = true
+	confirm.confirm = &confirmAction{prompt: strings.Repeat("long ", 40)}
+	welcome := m
+	welcome.showLogo = true
+	for _, w := range []int{1, 13, 39, 40, 60, 80, 141} {
+		for _, h := range []int{1, 6, 12, 16, 24, 40} {
+			for _, m := range []Model{m, menu, confirm, welcome} {
+				m.width, m.height = w, h
+				if v := m.View(); lipgloss.Width(v) > w || lipgloss.Height(v) > h {
+					t.Errorf("%dx%d: view is %dx%d", w, h, lipgloss.Width(v), lipgloss.Height(v))
+				}
+			}
+		}
+	}
+}
+
+func TestConfirmShowsKeys(t *testing.T) {
+	m := newTestModel(composeFake())
+	m.width, m.height = 80, 24
+	m.confirm = &confirmAction{prompt: "Remove volume " + strings.Repeat("x", 64) + "?"}
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "yes  other keys: no") {
+		t.Errorf("no way to answer:\n%s", v)
 	}
 }
