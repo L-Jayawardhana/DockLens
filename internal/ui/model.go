@@ -54,8 +54,10 @@ type Model struct {
 	confirm         *confirmAction
 	helpScroll      int
 
-	// Data refresh.
+	// Data refresh. refetch means an action finished while a fetch was already
+	// running: that fetch may carry the old state, so another one must follow.
 	fetching     bool
+	refetch      bool
 	fetchingDisk bool
 	refetchDisk  bool
 	diskFetched  time.Time
@@ -65,13 +67,15 @@ type Model struct {
 	imageHistory map[string][]docker.Layer
 
 	// Containers with a start/stop/restart/kill/remove in flight, keyed by ID,
-	// mapped to a label such as "stopping". Cleared by the first data refresh
-	// after the action finishes, so the badge flips straight to the new state.
-	pending map[string]string
+	// mapped to a label such as "stopping". Once the action finishes its IDs
+	// move to settled, and the first refresh started after that clears both,
+	// so the badge flips straight to the new state.
+	pending  map[string]string
+	inFlight map[string]int // actions running per ID (a kill can overtake a stop)
+	settled  []string
 
 	// Compose groups collapsed in the Containers list, by project name.
-	collapsed        map[string]bool
-	clearPendingNext bool
+	collapsed map[string]bool
 
 	// Live logs of the selected container (see logs.go). logScrollback is how
 	// many lines the view sits above the newest one; 0 means following.
@@ -99,6 +103,7 @@ func New(cli Docker, version string, connErr error) Model {
 		version:      version,
 		imageHistory: make(map[string][]docker.Layer),
 		pending:      make(map[string]string),
+		inFlight:     make(map[string]int),
 		collapsed:    make(map[string]bool),
 		// Init can't change the model, so record the fetches it starts here.
 		fetching:     true,
@@ -136,11 +141,18 @@ type diskUsageMsg struct {
 	err   error
 }
 
-type errorMsg struct{ err error }
+// errorMsg reports a failed action on the containers in ids (if any).
+type errorMsg struct {
+	err error
+	ids []string
+}
 
 type fetchErrMsg struct{ err error }
 
-type actionDoneMsg struct{ status string }
+type actionDoneMsg struct {
+	status string
+	ids    []string // containers the action was for
+}
 
 type historyMsg struct {
 	id     string

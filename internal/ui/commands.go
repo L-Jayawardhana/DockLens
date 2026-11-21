@@ -84,6 +84,17 @@ func (m *Model) refresh() tea.Cmd {
 	return m.fetchData(m.containers)
 }
 
+// refreshAfterChange is refresh for when something was just changed: if a
+// fetch is already running, its data may predate the change, so another
+// follows it.
+func (m *Model) refreshAfterChange() tea.Cmd {
+	if m.fetching {
+		m.refetch = true
+		return nil
+	}
+	return m.refresh()
+}
+
 func (m *Model) refreshDiskUsage() tea.Cmd {
 	if m.fetchingDisk {
 		m.refetchDisk = true // the running one may predate a change
@@ -119,19 +130,42 @@ func (m Model) maybeFetchHistory() tea.Cmd {
 	return m.fetchHistoryCmd(id)
 }
 
-// dockerAction runs fn against the daemon and reports the result as a status message.
-func (m Model) dockerAction(desc string, fn func(ctx context.Context) error) tea.Cmd {
+// dockerAction runs fn against the daemon and reports the result as a status
+// message. ids are the containers it acts on, if any.
+func (m Model) dockerAction(desc string, ids []string, fn func(ctx context.Context) error) tea.Cmd {
 	return func() tea.Msg {
 		if m.cli == nil {
-			return errorMsg{err: fmt.Errorf("docker client not initialized")}
+			return errorMsg{err: errNoClient, ids: ids}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
 		if err := fn(ctx); err != nil {
-			return errorMsg{err: fmt.Errorf("%s: %w", desc, err)}
+			return errorMsg{err: fmt.Errorf("%s: %w", desc, err), ids: ids}
 		}
-		return actionDoneMsg{status: desc + " ✓"}
+		return actionDoneMsg{status: desc + " ✓", ids: ids}
 	}
+}
+
+// markPending shows label on the containers until the action started for them
+// finishes.
+func (m Model) markPending(ids []string, label string) {
+	for _, id := range ids {
+		m.pending[id] = label
+		m.inFlight[id]++
+	}
+}
+
+// finishPending records that an action on ids finished and returns the ones
+// with no other action still running.
+func (m Model) finishPending(ids []string) []string {
+	var idle []string
+	for _, id := range ids {
+		if m.inFlight[id]--; m.inFlight[id] <= 0 {
+			delete(m.inFlight, id)
+			idle = append(idle, id)
+		}
+	}
+	return idle
 }
 
 func (m Model) runSystemPrune() tea.Cmd {

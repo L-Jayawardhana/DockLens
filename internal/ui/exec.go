@@ -124,5 +124,5 @@ func (m *Model) handleShellExit(msg shellExitMsg) tea.Cmd {
 	default:
 		m.statusMsg = fmt.Sprintf("Shell in %s failed: %v", msg.name, msg.err)
 	}
-	return m.refresh()
+	return m.refreshAfterChange()
 }

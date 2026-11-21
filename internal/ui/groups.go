@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -175,7 +174,7 @@ func (m *Model) selectRowKey(key string) {
 func (m Model) groupAction(desc string, ids []string, op func(ctx context.Context, id string) error) tea.Cmd {
 	return func() tea.Msg {
 		if m.cli == nil {
-			return errorMsg{err: fmt.Errorf("docker client not initialized")}
+			return errorMsg{err: errNoClient, ids: ids}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
@@ -197,10 +196,10 @@ func (m Model) groupAction(desc string, ids []string, op func(ctx context.Contex
 		}
 		wg.Wait()
 		if len(errs) > 0 {
-			return actionDoneMsg{status: fmt.Sprintf("%s: %d ok, %d failed — %v",
-				desc, len(ids)-len(errs), len(errs), errors.Join(errs...))}
+			return actionDoneMsg{ids: ids, status: fmt.Sprintf("%s: %d ok, %d failed — %v",
+				desc, len(ids)-len(errs), len(errs), errs[0])}
 		}
-		return actionDoneMsg{status: fmt.Sprintf("%s ✓ (%d containers)", desc, len(ids))}
+		return actionDoneMsg{ids: ids, status: fmt.Sprintf("%s ✓ (%d containers)", desc, len(ids))}
 	}
 }
 
@@ -216,11 +215,6 @@ func (m Model) runGroupAction(action, group string) (tea.Model, tea.Cmd) {
 		}
 	}
 	all := append(append([]string(nil), up...), down...)
-	mark := func(ids []string, label string) {
-		for _, id := range ids {
-			m.pending[id] = label
-		}
-	}
 	ask := func(prompt string, ids []string, label string, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 		m.confirm = &confirmAction{prompt: prompt, cmd: cmd, pendingIDs: ids, pendingLabel: label}
 		return m, nil
@@ -232,7 +226,7 @@ func (m Model) runGroupAction(action, group string) (tea.Model, tea.Cmd) {
 			m.statusMsg = title + ": all containers are already up"
 			return m, nil
 		}
-		mark(down, "starting")
+		m.markPending(down, "starting")
 		m.statusMsg = fmt.Sprintf("Starting %d containers in %s...", len(down), title)
 		return m, m.groupAction("start "+title, down, m.cli.StartContainer)
 	case "Stop All":
@@ -240,11 +234,11 @@ func (m Model) runGroupAction(action, group string) (tea.Model, tea.Cmd) {
 			m.statusMsg = title + ": all containers are already down"
 			return m, nil
 		}
-		mark(up, "stopping")
+		m.markPending(up, "stopping")
 		m.statusMsg = fmt.Sprintf("Stopping %d containers in %s...", len(up), title)
 		return m, m.groupAction("stop "+title, up, m.cli.StopContainer)
 	case "Restart All":
-		mark(all, "restarting")
+		m.markPending(all, "restarting")
 		m.statusMsg = fmt.Sprintf("Restarting %d containers in %s...", len(all), title)
 		return m, m.groupAction("restart "+title, all, m.cli.RestartContainer)
 	case "Kill All":

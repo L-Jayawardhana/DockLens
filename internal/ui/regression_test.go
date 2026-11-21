@@ -86,6 +86,30 @@ func TestSlowDaemonDoesNotBlockContainers(t *testing.T) {
 	}
 }
 
+func TestStaleRefreshKeepsPendingBadge(t *testing.T) {
+	running := []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusRunning}, {ID: "b2", Name: "beta", Status: docker.StatusRunning}}
+	stopped := []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusStopped}, running[1]}
+	m := newTestModel(&fakeDocker{containers: running})
+	update := func(msg tea.Msg) {
+		next, _ := m.Update(msg)
+		m = next.(Model)
+	}
+	m.pending["a1"], m.pending["b2"] = "stopping", "restarting"
+	m.fetching = true // a refresh is running when the stop finishes
+	update(actionDoneMsg{status: "stop alpha ✓", ids: []string{"a1"}})
+	update(dataMsg{containers: running}) // its data predates the stop
+	if m.pending["a1"] == "" || !m.fetching {
+		t.Fatal("old data should not settle the action, and another refresh should follow")
+	}
+	update(dataMsg{containers: stopped})
+	if m.pending["a1"] != "" {
+		t.Error("fresh data should clear the badge")
+	}
+	if m.pending["b2"] == "" {
+		t.Error("another container's action is still running")
+	}
+}
+
 func TestSanitizeLine(t *testing.T) {
 	for in, want := range map[string]string{
 		"plain":                       "plain",

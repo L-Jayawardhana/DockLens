@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,16 +54,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.containers = msg.containers
 		m.selectRowKey(selectedKey)
-		if m.clearPendingNext {
-			clear(m.pending)
-			m.clearPendingNext = false
-		}
 		m.images = msg.images
 		m.volumes = msg.volumes
 		m.networks = msg.networks
 		m.systemInfo = msg.system
 		m.applyVolumeSizes()
 		m.fetching = false
+		var again tea.Cmd
+		if m.refetch {
+			m.refetch = false
+			again = m.refresh()
+		} else {
+			for _, id := range m.settled {
+				if m.inFlight[id] == 0 { // no newer action since
+					delete(m.pending, id)
+				}
+			}
+			m.settled = nil
+		}
 		m.lastErr = ""
 		m.clampSelection()
 		m.keepSelectionVisible()
@@ -77,7 +86,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		cmd := tea.Batch(m.maybeFetchHistory(), m.syncLogStream(restart))
+		cmd := tea.Batch(again, m.maybeFetchHistory(), m.syncLogStream(restart))
 		return m, cmd
 
 	case diskUsageMsg:
@@ -95,23 +104,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case fetchErrMsg:
 		m.fetching = false
+		m.refetch = false // the next tick fetches anyway
 		m.lastErr = msg.err.Error()
 
 	case errorMsg:
 		m.statusMsg = fmt.Sprintf("Error: %v", msg.err)
-		clear(m.pending)
-		m.relogOnDone = ""
+		for _, id := range m.finishPending(msg.ids) {
+			delete(m.pending, id)
+		}
+		if slices.Contains(msg.ids, m.relogOnDone) {
+			m.relogOnDone = ""
+		}
+		cmd := tea.Batch(m.refreshAfterChange(), m.diskChanged(msg.ids))
+		return m, cmd
 
 	case actionDoneMsg:
 		m.statusMsg = msg.status
-		m.clearPendingNext = true
+		m.settled = append(m.settled, m.finishPending(msg.ids)...)
 		var relog tea.Cmd
-		if m.relogOnDone != "" && m.logStream != nil && m.logStream.id == m.relogOnDone {
-			relog = m.syncLogStream(true)
+		if slices.Contains(msg.ids, m.relogOnDone) {
+			if m.logStream != nil && m.logStream.id == m.relogOnDone {
+				relog = m.syncLogStream(true)
+			}
+			m.relogOnDone = ""
 		}
-		m.relogOnDone = ""
-		cmd := m.refresh()
-		return m, tea.Batch(cmd, relog)
+		cmd := tea.Batch(m.refreshAfterChange(), m.diskChanged(msg.ids), relog)
+		return m, cmd
 
 	case logLinesMsg:
 		cmd := m.handleLogLines(msg)
@@ -132,7 +150,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case systemPruneDoneMsg:
 		m.statusMsg = fmt.Sprintf("Prune complete: removed %d items, reclaimed %s", msg.removed, formatBytes(int64(msg.reclaimed)))
-		cmd := tea.Batch(m.refresh(), m.refreshDiskUsage())
+		cmd := tea.Batch(m.refreshAfterChange(), m.refreshDiskUsage())
 		return m, cmd
 
 	case tickMsg:
@@ -307,9 +325,7 @@ func (m Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y":
 		m.statusMsg = "Working..."
-		for _, id := range c.pendingIDs {
-			m.pending[id] = c.pendingLabel
-		}
+		m.markPending(c.pendingIDs, c.pendingLabel)
 		return m, c.cmd
 	}
 	m.statusMsg = "Cancelled"
@@ -375,28 +391,28 @@ func (m Model) runMenuAction(action string) (tea.Model, tea.Cmd) {
 			m.logScrollback = 0
 			return m, m.syncLogStream(false)
 		case "Start":
-			m.pending[id] = "starting"
+			m.markPending([]string{id}, "starting")
 			m.relogOnDone = id
-			return m, m.dockerAction("start "+c.Name, func(ctx context.Context) error {
+			return m, m.dockerAction("start "+c.Name, []string{id}, func(ctx context.Context) error {
 				return m.cli.StartContainer(ctx, id)
 			})
 		case "Stop":
 			m.statusMsg = "Stopping " + c.Name + "..."
-			m.pending[id] = "stopping"
-			return m, m.dockerAction("stop "+c.Name, func(ctx context.Context) error {
+			m.markPending([]string{id}, "stopping")
+			return m, m.dockerAction("stop "+c.Name, []string{id}, func(ctx context.Context) error {
 				return m.cli.StopContainer(ctx, id)
 			})
 		case "Restart":
 			m.statusMsg = "Restarting " + c.Name + "..."
-			m.pending[id] = "restarting"
+			m.markPending([]string{id}, "restarting")
 			m.relogOnDone = id
-			return m, m.dockerAction("restart "+c.Name, func(ctx context.Context) error {
+			return m, m.dockerAction("restart "+c.Name, []string{id}, func(ctx context.Context) error {
 				return m.cli.RestartContainer(ctx, id)
 			})
 		case "Kill":
 			m.confirm = &confirmAction{
 				prompt: "Kill container " + c.Name + "?",
-				cmd: m.dockerAction("kill "+c.Name, func(ctx context.Context) error {
+				cmd: m.dockerAction("kill "+c.Name, []string{id}, func(ctx context.Context) error {
 					return m.cli.KillContainer(ctx, id)
 				}),
 				pendingIDs: []string{id}, pendingLabel: "killing",
@@ -409,7 +425,7 @@ func (m Model) runMenuAction(action string) (tea.Model, tea.Cmd) {
 			}
 			m.confirm = &confirmAction{
 				prompt: "Remove container " + c.Name + "?",
-				cmd: m.dockerAction("remove "+c.Name, func(ctx context.Context) error {
+				cmd: m.dockerAction("remove "+c.Name, []string{id}, func(ctx context.Context) error {
 					return m.cli.RemoveContainer(ctx, id)
 				}),
 				pendingIDs: []string{id}, pendingLabel: "removing",
@@ -424,21 +440,21 @@ func (m Model) runMenuAction(action string) (tea.Model, tea.Cmd) {
 			ref = img.Name + ":" + img.Tag
 		}
 		if action == "Remove Image" {
-			return ask("Remove image "+ref+"?", m.dockerAction("remove "+ref, func(ctx context.Context) error {
+			return ask("Remove image "+ref+"?", m.dockerAction("remove "+ref, nil, func(ctx context.Context) error {
 				return m.cli.RemoveImage(ctx, ref)
 			}))
 		}
 	case TabVolumes:
 		name := m.volumes[m.selectedIndex].Name
 		if action == "Remove Volume" {
-			return ask("Remove volume "+name+"? Its data will be lost.", m.dockerAction("remove volume "+name, func(ctx context.Context) error {
+			return ask("Remove volume "+name+"? Its data will be lost.", m.dockerAction("remove volume "+name, nil, func(ctx context.Context) error {
 				return m.cli.RemoveVolume(ctx, name)
 			}))
 		}
 	case TabNetworks:
 		n := m.networks[m.selectedIndex]
 		if action == "Remove Network" {
-			return ask("Remove network "+n.Name+"?", m.dockerAction("remove network "+n.Name, func(ctx context.Context) error {
+			return ask("Remove network "+n.Name+"?", m.dockerAction("remove network "+n.Name, nil, func(ctx context.Context) error {
 				return m.cli.RemoveNetwork(ctx, n.ID)
 			}))
 		}
@@ -469,6 +485,15 @@ func (m *Model) clampSelection() {
 	if m.listScrollOffset > m.selectedIndex {
 		m.listScrollOffset = m.selectedIndex
 	}
+}
+
+// diskChanged refreshes disk usage after an action on something other than
+// containers: images, volumes, networks or a prune.
+func (m *Model) diskChanged(containerIDs []string) tea.Cmd {
+	if len(containerIDs) > 0 {
+		return nil
+	}
+	return m.refreshDiskUsage()
 }
 
 // applyVolumeSizes fills in volume sizes, which only the disk usage call reports.
