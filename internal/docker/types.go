@@ -83,7 +83,7 @@ type Network struct {
 	Containers []string
 }
 
-// SystemInfo combines `docker info`, `docker version` and `docker system df`.
+// SystemInfo combines `docker info` and `docker version`.
 type SystemInfo struct {
 	DockerVersion string
 	APIVersion    string
@@ -97,12 +97,6 @@ type SystemInfo struct {
 	Images        int
 	StorageDriver string
 	DiskTotal     string // as reported by the storage driver, or "N/A"
-
-	DiskUsed       int64
-	ImagesSize     int64
-	VolumesSize    int64
-	BuildCacheSize int64
-	Reclaimable    int64
 }
 
 // DiskUsage is `docker system df`, in bytes.
