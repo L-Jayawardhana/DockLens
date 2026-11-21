@@ -16,6 +16,7 @@ type Docker interface {
 	Volumes(ctx context.Context) ([]docker.Volume, error)
 	Networks(ctx context.Context) ([]docker.Network, error)
 	SystemInfo(ctx context.Context) (docker.SystemInfo, error)
+	DiskUsage(ctx context.Context) (docker.DiskUsage, error)
 	ImageHistory(ctx context.Context, imageID string) ([]docker.Layer, error)
 	FollowLogs(ctx context.Context, id, tail string, emit func([]docker.LogLine) bool) error
 

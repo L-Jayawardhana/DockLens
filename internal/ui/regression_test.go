@@ -103,6 +103,16 @@ func TestSanitizeLine(t *testing.T) {
 	}
 }
 
+func TestVolumeSizesFromDiskUsage(t *testing.T) {
+	m := newTestModel(&fakeDocker{})
+	m.volumes = []docker.Volume{{Name: "data", Size: -1}, {Name: "new", Size: -1}}
+	next, _ := m.Update(diskUsageMsg{usage: docker.DiskUsage{VolumeSizes: map[string]int64{"data": 2048}}})
+	m = next.(Model)
+	if m.volumes[0].Size != 2048 || m.volumes[1].Size != -1 {
+		t.Errorf("got %+v", m.volumes)
+	}
+}
+
 func TestAnySizeRenders(t *testing.T) {
 	m := newTestModel(composeFake())
 	m.lastErr = "first line\nsecond line"

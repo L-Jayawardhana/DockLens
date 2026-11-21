@@ -25,6 +25,9 @@ type fakeDocker struct {
 	calls      []string
 }
 
+func (f *fakeDocker) DiskUsage(context.Context) (docker.DiskUsage, error) {
+	return docker.DiskUsage{}, nil
+}
 func (f *fakeDocker) DaemonHost() string { return "unix:///fake.sock" }
 func (f *fakeDocker) Containers(context.Context, []docker.Container) ([]docker.Container, error) {
 	f.mu.Lock()

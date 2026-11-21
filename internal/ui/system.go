@@ -33,7 +33,7 @@ func (m Model) renderSystemDetail(w, h int) string {
 }
 
 func (m Model) renderSystemDashboard(w, h int) string {
-	s := m.systemInfo
+	s, du := m.systemInfo, m.diskUsage
 	var sb strings.Builder
 
 	sb.WriteString(panelTitleStyle.Render("  System Overview") + "\n")
@@ -43,8 +43,8 @@ func (m Model) renderSystemDashboard(w, h int) string {
 	cards := []struct{ label, value string }{
 		{"CONTAINERS", fmt.Sprintf("%d / %d up", s.ContainersUp, s.Containers)},
 		{"IMAGES", fmt.Sprintf("%d total", s.Images)},
-		{"DISK USED", formatBytes(s.DiskUsed)},
-		{"RECLAIMABLE", formatBytes(s.Reclaimable)},
+		{"DISK USED", m.diskSize(du.Total())},
+		{"RECLAIMABLE", m.diskSize(du.Reclaimable)},
 	}
 
 	// Four cards in a row, or two rows of two when the panel is narrow. Each
@@ -88,10 +88,10 @@ func (m Model) renderSystemDashboard(w, h int) string {
 	// Disk usage
 	sb.WriteString("\n" + detailSectionStyle.Render("  DISK USAGE") + "\n")
 	diskRows := [][]string{
-		{"Images", formatBytes(s.ImagesSize)},
-		{"Volumes", formatBytes(s.VolumesSize)},
-		{"Build Cache", formatBytes(s.BuildCacheSize)},
-		{"Total Used", formatBytes(s.DiskUsed)},
+		{"Images", m.diskSize(du.Images)},
+		{"Volumes", m.diskSize(du.Volumes)},
+		{"Build Cache", m.diskSize(du.BuildCache)},
+		{"Total Used", m.diskSize(du.Total())},
 	}
 	for _, row := range diskRows {
 		key := detailKeyStyle.Render(row[0])
@@ -118,7 +118,7 @@ func (m Model) renderSystemDashboard(w, h int) string {
 }
 
 func (m Model) renderSystemDiskUsage(w, h int) string {
-	s := m.systemInfo
+	s, du := m.systemInfo, m.diskUsage
 	var sb strings.Builder
 
 	sb.WriteString(panelTitleStyle.Render("  Docker Disk Usage (system df)") + "\n")
@@ -126,11 +126,11 @@ func (m Model) renderSystemDiskUsage(w, h int) string {
 
 	rows := [][]string{
 		{"Disk Total", s.DiskTotal},
-		{"Disk Used", formatBytes(s.DiskUsed)},
-		{"Images", formatBytes(s.ImagesSize)},
-		{"Volumes", formatBytes(s.VolumesSize)},
-		{"Build Cache", formatBytes(s.BuildCacheSize)},
-		{"Reclaimable", formatBytes(s.Reclaimable)},
+		{"Disk Used", m.diskSize(du.Total())},
+		{"Images", m.diskSize(du.Images)},
+		{"Volumes", m.diskSize(du.Volumes)},
+		{"Build Cache", m.diskSize(du.BuildCache)},
+		{"Reclaimable", m.diskSize(du.Reclaimable)},
 	}
 
 	for _, row := range rows {
@@ -139,13 +139,22 @@ func (m Model) renderSystemDiskUsage(w, h int) string {
 		sb.WriteString(fmt.Sprintf("  %s  %s\n", key, val))
 	}
 
-	sb.WriteString("\n" + keyDescStyle.Render("  Auto-refresh every 3s"))
+	sb.WriteString("\n" + keyDescStyle.Render("  Refreshes every 30s"))
 	if m.statusMsg != "" {
 		sb.WriteString("\n" + keyDescStyle.Render("  "+sanitizeLine(m.statusMsg)))
 	}
 
 	_ = h
 	return sb.String()
+}
+
+// diskSize formats a disk usage figure, or a placeholder until the first
+// disk usage report has arrived.
+func (m Model) diskSize(b int64) string {
+	if m.diskUsage.VolumeSizes == nil {
+		return "…"
+	}
+	return formatBytes(b)
 }
 
 func (m Model) renderSystemPrune(w, h int) string {

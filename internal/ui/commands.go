@@ -62,6 +62,18 @@ func (m Model) fetchData(prev []docker.Container) tea.Cmd {
 	}
 }
 
+func (m Model) fetchDiskUsage() tea.Cmd {
+	return func() tea.Msg {
+		if m.cli == nil {
+			return diskUsageMsg{err: errNoClient}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), diskUsageTimeout)
+		defer cancel()
+		du, err := m.cli.DiskUsage(ctx)
+		return diskUsageMsg{usage: du, err: err}
+	}
+}
+
 // refresh starts a data fetch unless one is already running, so a slow daemon
 // doesn't pile up overlapping requests every tick.
 func (m *Model) refresh() tea.Cmd {
@@ -70,6 +82,15 @@ func (m *Model) refresh() tea.Cmd {
 	}
 	m.fetching = true
 	return m.fetchData(m.containers)
+}
+
+func (m *Model) refreshDiskUsage() tea.Cmd {
+	if m.fetchingDisk {
+		m.refetchDisk = true // the running one may predate a change
+		return nil
+	}
+	m.fetchingDisk = true
+	return m.fetchDiskUsage()
 }
 
 func (m Model) fetchHistoryCmd(id string) tea.Cmd {

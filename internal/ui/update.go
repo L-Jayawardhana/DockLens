@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/L-Jayawardhana/DockLens/internal/docker"
 	tea "github.com/charmbracelet/bubbletea"
@@ -60,6 +61,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.volumes = msg.volumes
 		m.networks = msg.networks
 		m.systemInfo = msg.system
+		m.applyVolumeSizes()
 		m.fetching = false
 		m.lastErr = ""
 		m.clampSelection()
@@ -77,6 +79,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmd := tea.Batch(m.maybeFetchHistory(), m.syncLogStream(restart))
 		return m, cmd
+
+	case diskUsageMsg:
+		m.fetchingDisk = false
+		m.diskFetched = time.Now()
+		if msg.err == nil {
+			m.diskUsage = msg.usage
+			m.applyVolumeSizes()
+		}
+		if m.refetchDisk {
+			m.refetchDisk = false
+			cmd := m.refreshDiskUsage()
+			return m, cmd
+		}
 
 	case fetchErrMsg:
 		m.fetching = false
@@ -117,12 +132,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case systemPruneDoneMsg:
 		m.statusMsg = fmt.Sprintf("Prune complete: removed %d items, reclaimed %s", msg.removed, formatBytes(int64(msg.reclaimed)))
-		cmd := m.refresh()
+		cmd := tea.Batch(m.refresh(), m.refreshDiskUsage())
 		return m, cmd
 
 	case tickMsg:
-		cmd := m.refresh()
-		return m, tea.Batch(tick(), cmd)
+		cmds := []tea.Cmd{tick(), m.refresh()}
+		if time.Since(m.diskFetched) >= diskUsageEvery {
+			cmds = append(cmds, m.refreshDiskUsage())
+		}
+		return m, tea.Batch(cmds...)
 	}
 
 	return m, nil
@@ -450,6 +468,15 @@ func (m *Model) clampSelection() {
 	}
 	if m.listScrollOffset > m.selectedIndex {
 		m.listScrollOffset = m.selectedIndex
+	}
+}
+
+// applyVolumeSizes fills in volume sizes, which only the disk usage call reports.
+func (m *Model) applyVolumeSizes() {
+	for i, v := range m.volumes {
+		if size, ok := m.diskUsage.VolumeSizes[v.Name]; ok {
+			m.volumes[i].Size = size
+		}
 	}
 }
 

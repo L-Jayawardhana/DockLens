@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/L-Jayawardhana/DockLens/internal/docker"
 	tea "github.com/charmbracelet/bubbletea"
@@ -37,6 +38,7 @@ type Model struct {
 	volumes    []docker.Volume
 	networks   []docker.Network
 	systemInfo docker.SystemInfo
+	diskUsage  docker.DiskUsage
 
 	// Docker connection (nil when it could not be created) and app version
 	cli     Docker
@@ -51,7 +53,12 @@ type Model struct {
 	lastErr         string
 	confirm         *confirmAction
 	helpScroll      int
-	fetching        bool
+
+	// Data refresh.
+	fetching     bool
+	fetchingDisk bool
+	refetchDisk  bool
+	diskFetched  time.Time
 
 	// Image layer history, keyed by image ID. A present key with a nil value
 	// means the fetch is in flight.
@@ -93,6 +100,9 @@ func New(cli Docker, version string, connErr error) Model {
 		imageHistory: make(map[string][]docker.Layer),
 		pending:      make(map[string]string),
 		collapsed:    make(map[string]bool),
+		// Init can't change the model, so record the fetches it starts here.
+		fetching:     true,
+		fetchingDisk: true,
 	}
 	if connErr != nil {
 		m.lastErr = fmt.Sprintf("docker client: %v", connErr)
@@ -120,6 +130,12 @@ type dataMsg struct {
 	system     docker.SystemInfo
 }
 
+// diskUsageMsg arrives separately from dataMsg because it can be slow.
+type diskUsageMsg struct {
+	usage docker.DiskUsage
+	err   error
+}
+
 type errorMsg struct{ err error }
 
 type fetchErrMsg struct{ err error }
@@ -137,5 +153,5 @@ type systemPruneDoneMsg struct {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(tick(), m.fetchData(nil))
+	return tea.Batch(tick(), m.fetchData(nil), m.fetchDiskUsage())
 }
