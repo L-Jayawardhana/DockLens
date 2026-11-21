@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -55,6 +57,32 @@ func TestHelpScrollsWhenTooTall(t *testing.T) {
 	}
 	if m = press(m, "x"); m.showHelp {
 		t.Error("other keys should close the help")
+	}
+}
+
+// hungDocker answers the container list but nothing after it.
+type hungDocker struct{ *fakeDocker }
+
+func (hungDocker) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
+	<-ctx.Done()
+	return docker.DiskUsage{}, ctx.Err()
+}
+func (hungDocker) Images(ctx context.Context) ([]docker.Image, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, errors.New("no deadline")
+	}
+	return nil, errors.New("timed out")
+}
+
+func TestSlowDaemonDoesNotBlockContainers(t *testing.T) {
+	m := New(hungDocker{composeFake()}, "dev", nil)
+	m.images = []docker.Image{{ID: "old"}}
+	msg, ok := m.fetchData(nil)().(dataMsg) // must return although DiskUsage hangs
+	if !ok || len(msg.containers) == 0 {
+		t.Fatalf("containers not delivered: %+v", msg)
+	}
+	if len(msg.images) != 1 {
+		t.Error("a failed list should keep its last known data")
 	}
 }
 

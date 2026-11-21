@@ -177,6 +177,8 @@ func (m Model) groupAction(desc string, ids []string, op func(ctx context.Contex
 		if m.cli == nil {
 			return errorMsg{err: fmt.Errorf("docker client not initialized")}
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
+		defer cancel()
 		var (
 			wg   sync.WaitGroup
 			mu   sync.Mutex
@@ -186,7 +188,7 @@ func (m Model) groupAction(desc string, ids []string, op func(ctx context.Contex
 			wg.Add(1)
 			go func(id string) {
 				defer wg.Done()
-				if err := op(context.Background(), id); err != nil {
+				if err := op(ctx, id); err != nil {
 					mu.Lock()
 					errs = append(errs, err)
 					mu.Unlock()

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,30 +16,49 @@ func tick() tea.Cmd {
 	})
 }
 
+// Every request to the daemon has a deadline. Without one, a request that never
+// gets an answer (Docker's VM paused, the laptop slept) would block refreshing
+// for good.
+const (
+	fetchTimeout     = 15 * time.Second
+	diskUsageTimeout = 2 * time.Minute
+	pruneTimeout     = 10 * time.Minute
+	actionTimeout    = 5 * time.Minute // stopping waits for the container's grace period
+
+	// Disk usage is expensive for the daemon, notably in Docker Desktop's VM.
+	diskUsageEvery = 30 * time.Second
+)
+
+var errNoClient = errors.New("docker client not initialized")
+
 func (m Model) fetchData(prev []docker.Container) tea.Cmd {
 	return func() tea.Msg {
 		if m.cli == nil {
-			return fetchErrMsg{err: fmt.Errorf("docker client not initialized")}
+			return fetchErrMsg{err: errNoClient}
 		}
 
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+		defer cancel()
 		// If the daemon is unreachable, keep showing the last known data.
 		c, err := m.cli.Containers(ctx, prev)
 		if err != nil {
 			return fetchErrMsg{err: err}
 		}
-		i, _ := m.cli.Images(ctx)
-		v, _ := m.cli.Volumes(ctx)
-		n, _ := m.cli.Networks(ctx)
-		s, _ := m.cli.SystemInfo(ctx)
-
-		return dataMsg{
-			containers: c,
-			images:     i,
-			volumes:    v,
-			networks:   n,
-			system:     s,
+		// Likewise for any single list that fails.
+		msg := dataMsg{containers: c, images: m.images, volumes: m.volumes, networks: m.networks, system: m.systemInfo}
+		if i, err := m.cli.Images(ctx); err == nil {
+			msg.images = i
 		}
+		if v, err := m.cli.Volumes(ctx); err == nil {
+			msg.volumes = v
+		}
+		if n, err := m.cli.Networks(ctx); err == nil {
+			msg.networks = n
+		}
+		if s, err := m.cli.SystemInfo(ctx); err == nil {
+			msg.system = s
+		}
+		return msg
 	}
 }
 
@@ -54,7 +74,9 @@ func (m *Model) refresh() tea.Cmd {
 
 func (m Model) fetchHistoryCmd(id string) tea.Cmd {
 	return func() tea.Msg {
-		layers, err := m.cli.ImageHistory(context.Background(), id)
+		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+		defer cancel()
+		layers, err := m.cli.ImageHistory(ctx, id)
 		if err != nil {
 			layers = []docker.Layer{{CreatedBy: "failed to load history: " + err.Error()}}
 		}
@@ -82,7 +104,9 @@ func (m Model) dockerAction(desc string, fn func(ctx context.Context) error) tea
 		if m.cli == nil {
 			return errorMsg{err: fmt.Errorf("docker client not initialized")}
 		}
-		if err := fn(context.Background()); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
+		defer cancel()
+		if err := fn(ctx); err != nil {
 			return errorMsg{err: fmt.Errorf("%s: %w", desc, err)}
 		}
 		return actionDoneMsg{status: desc + " ✓"}
@@ -92,9 +116,11 @@ func (m Model) dockerAction(desc string, fn func(ctx context.Context) error) tea
 func (m Model) runSystemPrune() tea.Cmd {
 	return func() tea.Msg {
 		if m.cli == nil {
-			return errorMsg{err: fmt.Errorf("docker client not initialized")}
+			return errorMsg{err: errNoClient}
 		}
-		r, err := m.cli.Prune(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), pruneTimeout)
+		defer cancel()
+		r, err := m.cli.Prune(ctx)
 		if err != nil {
 			return errorMsg{err: err}
 		}
