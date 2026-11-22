@@ -166,6 +166,28 @@ func TestConfirmShowsKeys(t *testing.T) {
 	}
 }
 
+func TestOverlappingActions(t *testing.T) {
+	f := &fakeDocker{containers: []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusRunning}}}
+	m := newTestModel(f)
+	m.markPending([]string{"a1"}, "stopping")
+	if next, cmd := m.runMenuAction("Restart"); cmd != nil || !strings.Contains(next.(Model).statusMsg, "busy") {
+		t.Error("restart should wait for the stop")
+	}
+	m.markPending([]string{"a1"}, "killing") // allowed: overtakes the stop
+	finish := func() {
+		next, _ := m.Update(actionDoneMsg{ids: []string{"a1"}})
+		next, _ = next.(Model).Update(dataMsg{containers: f.containers})
+		m = next.(Model)
+	}
+	if finish(); m.pending["a1"] == "" {
+		t.Error("one action is still running")
+	}
+	m.fetching = false
+	if finish(); m.pending["a1"] != "" {
+		t.Error("both actions are done")
+	}
+}
+
 func TestCtrlCQuitsFromOverlays(t *testing.T) {
 	m := newTestModel(composeFake())
 	m.showHelp = true

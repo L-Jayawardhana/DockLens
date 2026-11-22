@@ -206,6 +206,10 @@ func (m Model) groupAction(desc string, ids []string, op func(ctx context.Contex
 func (m Model) runGroupAction(action, group string) (tea.Model, tea.Cmd) {
 	members := m.groupMembers(group)
 	title := groupTitle(group)
+	if action != "Kill All" && m.groupBusy(members) {
+		m.statusMsg = title + " is busy — wait for the current action to finish"
+		return m, nil
+	}
 	var up, down []string
 	for _, c := range members {
 		if c.Status.IsUp() {

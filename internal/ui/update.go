@@ -381,6 +381,13 @@ func (m Model) runMenuAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		id := c.ID
+		if _, busy := m.pending[id]; busy {
+			switch action {
+			case "Start", "Stop", "Restart", "Remove": // Kill may overtake a slow stop
+				m.statusMsg = c.Name + " is busy — wait for the current action to finish"
+				return m, nil
+			}
+		}
 		switch action {
 		case "Open Shell":
 			return m.openShell(c, true)
