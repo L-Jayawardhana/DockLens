@@ -137,6 +137,15 @@ func TestVolumeSizesFromDiskUsage(t *testing.T) {
 	}
 }
 
+func TestSelectionFollowsImage(t *testing.T) {
+	m := newTestModel(&fakeDocker{images: []docker.Image{{ID: "one"}, {ID: "two"}}})
+	m = press(press(m, "2"), "j")
+	next, _ := m.Update(dataMsg{images: []docker.Image{{ID: "zero"}, {ID: "one"}, {ID: "two"}}})
+	if m = next.(Model); m.images[m.selectedIndex].ID != "two" {
+		t.Errorf("selected %s", m.images[m.selectedIndex].ID)
+	}
+}
+
 func TestAnySizeRenders(t *testing.T) {
 	m := newTestModel(composeFake())
 	m.lastErr = "first line\nsecond line"

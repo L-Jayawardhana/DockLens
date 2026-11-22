@@ -38,12 +38,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg)
 
 	case dataMsg:
-		// Containers are sorted running-first, so one that starts or stops
-		// changes position. Follow it by ID so the selection doesn't jump.
-		var selectedKey string
-		if r, ok := m.selectedRow(); ok {
-			selectedKey = r.key(m)
-		}
+		// Items change position, e.g. containers are sorted running-first.
+		// Follow the selected one so the selection doesn't jump.
+		selected := m.selectionKey()
 		wasUp := false
 		if m.logStream != nil {
 			for _, c := range m.containers {
@@ -53,12 +50,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.containers = msg.containers
-		m.selectRowKey(selectedKey)
 		m.images = msg.images
 		m.volumes = msg.volumes
 		m.networks = msg.networks
 		m.systemInfo = msg.system
 		m.applyVolumeSizes()
+		m.selectKey(selected)
 		m.fetching = false
 		var again tea.Cmd
 		if m.refetch {
@@ -491,6 +488,45 @@ func (m *Model) clampSelection() {
 	}
 	if m.listScrollOffset > m.selectedIndex {
 		m.listScrollOffset = m.selectedIndex
+	}
+}
+
+// itemKeys identifies the entries of the current tab's list across refreshes.
+func (m Model) itemKeys() []string {
+	var keys []string
+	switch m.activeTab {
+	case TabContainers:
+		for _, r := range m.containerRows() {
+			keys = append(keys, r.key(m))
+		}
+	case TabImages:
+		for _, img := range m.images {
+			keys = append(keys, img.ID+" "+img.Name+":"+img.Tag)
+		}
+	case TabVolumes:
+		for _, v := range m.volumes {
+			keys = append(keys, v.Name)
+		}
+	case TabNetworks:
+		for _, n := range m.networks {
+			keys = append(keys, n.ID)
+		}
+	}
+	return keys
+}
+
+// selectionKey is the selected entry's key, or "" if there is none.
+func (m Model) selectionKey() string {
+	if keys := m.itemKeys(); m.selectedIndex < len(keys) {
+		return keys[m.selectedIndex]
+	}
+	return ""
+}
+
+// selectKey moves the cursor to the entry with the given key, if present.
+func (m *Model) selectKey(key string) {
+	if i := slices.Index(m.itemKeys(), key); i >= 0 {
+		m.selectedIndex = i
 	}
 }
 

@@ -154,19 +154,6 @@ func (m Model) groupBusy(members []docker.Container) bool {
 	return false
 }
 
-// selectRowKey moves the cursor to the row with the given key, if present.
-func (m *Model) selectRowKey(key string) {
-	if key == "" {
-		return
-	}
-	for i, r := range m.containerRows() {
-		if r.key(*m) == key {
-			m.selectedIndex = i
-			return
-		}
-	}
-}
-
 // ─── Group actions ────────────────────────────────────────────────────────────
 
 // groupAction runs op on every id concurrently and reports one summary.
