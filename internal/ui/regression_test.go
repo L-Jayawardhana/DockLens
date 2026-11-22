@@ -137,6 +137,27 @@ func TestVolumeSizesFromDiskUsage(t *testing.T) {
 	}
 }
 
+func TestMenuClosesWhenItsItemDisappears(t *testing.T) {
+	f := &fakeDocker{containers: []docker.Container{
+		{ID: "a1", Name: "alpha", Status: docker.StatusRunning},
+		{ID: "b2", Name: "beta", Status: docker.StatusRunning},
+	}}
+	m := newTestModel(f)
+	m = press(m, " ")
+	next, _ := m.Update(dataMsg{containers: f.containers[1:]})
+	if m = next.(Model); m.showContextMenu {
+		t.Error("the menu would now act on beta")
+	}
+
+	// The same item at another position keeps the menu open and selected.
+	m = newTestModel(f)
+	m = press(m, " ")
+	next, _ = m.Update(dataMsg{containers: []docker.Container{f.containers[1], f.containers[0]}})
+	if m = next.(Model); !m.showContextMenu || m.containers[m.selectedIndex].ID != "a1" {
+		t.Error("the menu should stay on alpha")
+	}
+}
+
 func TestSelectionFollowsImage(t *testing.T) {
 	m := newTestModel(&fakeDocker{images: []docker.Image{{ID: "one"}, {ID: "two"}}})
 	m = press(press(m, "2"), "j")

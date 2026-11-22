@@ -72,6 +72,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lastErr = ""
 		m.clampSelection()
 		m.keepSelectionVisible()
+		if m.showContextMenu && m.selectionKey() != m.contextMenuKey {
+			// The item is gone; the menu would act on whatever took its place.
+			m.showContextMenu = false
+			m.statusMsg = "Menu closed: the selected item no longer exists"
+		}
 
 		// A stream ends when its container stops. If the container was started
 		// again (e.g. from the CLI), pick the logs back up.
@@ -251,6 +256,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if listLen > 0 {
 			m.showContextMenu = true
 			m.contextMenuIdx = 0
+			m.contextMenuKey = m.selectionKey()
 		}
 
 	case "p":

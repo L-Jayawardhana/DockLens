@@ -49,6 +49,7 @@ type Model struct {
 	showLogo        bool
 	showContextMenu bool
 	contextMenuIdx  int
+	contextMenuKey  string // item the menu was opened on; see selectionKey
 	statusMsg       string
 	lastErr         string
 	confirm         *confirmAction
