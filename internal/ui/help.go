@@ -31,7 +31,7 @@ func helpLines() []string {
 			{"d", "Remove stopped container"},
 			{"space", "Collapse / expand a Compose group"},
 			{"s / r / d on group", "Start-stop / restart / remove the whole group"},
-			{"p", "System prune (System tab)"},
+			{"p", "Prune unused data (System tab)"},
 			{"y", "Confirm destructive action"},
 			{"esc", "Close menu/overlay"},
 		}},

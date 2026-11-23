@@ -347,7 +347,7 @@ func (m Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) askPrune() Model {
 	m.confirm = &confirmAction{
-		prompt: "Prune ALL unused containers, images, networks, volumes and build cache?",
+		prompt: "Prune unused data?",
 		cmd:    m.runSystemPrune(),
 	}
 	return m

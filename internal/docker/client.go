@@ -88,7 +88,10 @@ func (c *Client) RemoveNetwork(ctx context.Context, id string) error {
 	return c.cli.NetworkRemove(ctx, id)
 }
 
-// Prune removes unused containers, images, volumes, networks and build cache.
+// Prune does what `docker system prune --volumes` does, and also clears the
+// whole build cache: it removes stopped containers, dangling (untagged)
+// images, anonymous volumes not in use, and unused networks. Tagged images and
+// named volumes are kept.
 func (c *Client) Prune(ctx context.Context) (PruneReport, error) {
 	var r PruneReport
 	args := filters.NewArgs()

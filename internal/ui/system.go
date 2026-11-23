@@ -107,7 +107,7 @@ func (m Model) renderSystemDashboard(w, h int) string {
 		Border(lipgloss.RoundedBorder(), true).
 		BorderForeground(colorRed).
 		Padding(0, 2).
-		Render("  System Prune  [p]  — removes all unused data")
+		Render("  System Prune  [p]  — cleans up unused data")
 	sb.WriteString(pruneBtn)
 	if m.statusMsg != "" {
 		sb.WriteString("\n\n" + keyDescStyle.Render("  "+sanitizeLine(m.statusMsg)))
@@ -166,8 +166,18 @@ func (m Model) renderSystemPrune(w, h int) string {
 	warning := lipgloss.NewStyle().
 		Foreground(colorRed).
 		Bold(true).
-		Render("  This removes ALL unused containers, images, volumes, networks, and build cache.")
+		Render("  This permanently removes:")
 	sb.WriteString(warning + "\n\n")
+	for _, item := range []string{
+		"all stopped containers",
+		"untagged (dangling) images",
+		"anonymous volumes no container uses",
+		"networks no container uses",
+		"the whole build cache",
+	} {
+		sb.WriteString(detailValStyle.Render("  • "+item) + "\n")
+	}
+	sb.WriteString("\n" + keyDescStyle.Render("  Tagged images and named volumes are kept.") + "\n\n")
 
 	btn := lipgloss.NewStyle().
 		Foreground(colorBg).
