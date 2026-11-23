@@ -66,6 +66,7 @@ type Model struct {
 	// Image layer history, keyed by image ID. A present key with a nil value
 	// means the fetch is in flight.
 	imageHistory map[string][]docker.Layer
+	historyErr   map[string]bool // failed to load; try again
 
 	// Containers with a start/stop/restart/kill/remove in flight, keyed by ID,
 	// mapped to a label such as "stopping". Once the action finishes its IDs
@@ -103,6 +104,7 @@ func New(cli Docker, version string, connErr error) Model {
 		cli:          cli,
 		version:      version,
 		imageHistory: make(map[string][]docker.Layer),
+		historyErr:   make(map[string]bool),
 		pending:      make(map[string]string),
 		inFlight:     make(map[string]int),
 		collapsed:    make(map[string]bool),
@@ -157,6 +159,7 @@ type actionDoneMsg struct {
 
 type historyMsg struct {
 	id     string
+	err    error
 	layers []docker.Layer
 }
 

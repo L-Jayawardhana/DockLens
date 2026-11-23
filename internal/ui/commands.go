@@ -112,7 +112,7 @@ func (m Model) fetchHistoryCmd(id string) tea.Cmd {
 		if err != nil {
 			layers = []docker.Layer{{CreatedBy: "failed to load history: " + err.Error()}}
 		}
-		return historyMsg{id: id, layers: layers}
+		return historyMsg{id: id, layers: layers, err: err}
 	}
 }
 
@@ -123,6 +123,10 @@ func (m Model) maybeFetchHistory() tea.Cmd {
 		return nil
 	}
 	id := m.images[m.selectedIndex].ID
+	if m.historyErr[id] {
+		delete(m.historyErr, id) // try again, showing the error meanwhile
+		return m.fetchHistoryCmd(id)
+	}
 	if _, ok := m.imageHistory[id]; ok {
 		return nil
 	}

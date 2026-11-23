@@ -153,6 +153,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.layers[i].CreatedBy = sanitizeLine(msg.layers[i].CreatedBy)
 		}
 		m.imageHistory[msg.id] = msg.layers
+		if msg.err != nil {
+			m.historyErr[msg.id] = true
+		}
 
 	case systemPruneDoneMsg:
 		m.statusMsg = fmt.Sprintf("Prune complete: removed %d items, reclaimed %s", msg.removed, formatBytes(int64(msg.reclaimed)))
