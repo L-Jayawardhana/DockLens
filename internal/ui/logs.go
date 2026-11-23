@@ -21,8 +21,9 @@ type logStream struct {
 	cancel context.CancelFunc
 	ch     chan tea.Msg
 
-	ended bool
-	err   error
+	gotLines bool // delivered at least one line
+	ended    bool
+	err      error
 }
 
 type logLinesMsg struct {
@@ -105,6 +106,7 @@ func (m *Model) handleLogLines(msg logLinesMsg) tea.Cmd {
 	if m.logStream == nil || msg.gen != m.logStream.gen {
 		return nil // stale batch from a cancelled stream
 	}
+	m.logStream.gotLines = true
 	for _, l := range msg.lines {
 		l.Text = sanitizeLine(l.Text)
 		m.logLines = append(m.logLines, l)

@@ -187,6 +187,10 @@ func (m Model) renderLogState(c docker.Container) string {
 		return keyDescStyle.Render("connecting…")
 	case s.ended && s.err != nil:
 		return lipgloss.NewStyle().Foreground(colorRed).Render("■ stream error: " + s.err.Error())
+	case s.ended && c.Status == docker.StatusRunning && !m.logPaused:
+		return keyDescStyle.Render("reconnecting…")
+	case s.ended && c.Status == docker.StatusRunning:
+		return lipgloss.NewStyle().Foreground(colorYellow).Render("❚❚ PAUSED · stream ended, [f] reconnects")
 	case s.ended:
 		return lipgloss.NewStyle().Foreground(colorGray).Render("■ ended — container not running")
 	case m.logPaused:

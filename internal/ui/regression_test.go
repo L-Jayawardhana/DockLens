@@ -110,6 +110,31 @@ func TestStaleRefreshKeepsPendingBadge(t *testing.T) {
 	}
 }
 
+func TestLogsReconnectAfterQuickRestart(t *testing.T) {
+	cs := []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusRunning}}
+	for _, c := range []struct {
+		name          string
+		err           error
+		paused, retry bool
+	}{
+		{"ended", nil, false, true},
+		{"paused", nil, true, false},
+		{"unreadable", errors.New("logging driver does not support reading"), false, false},
+	} {
+		m := newTestModel(&fakeDocker{containers: cs})
+		m.logPaused = c.paused
+		gen := m.logStream.gen
+		if c.err != nil {
+			m.logStream.gotLines = false // an unreadable log never delivers any
+		}
+		m.handleLogEnd(logEndMsg{gen: gen, err: c.err})
+		next, _ := m.Update(dataMsg{containers: cs}) // running before and after
+		if got := next.(Model).logStream.gen != gen; got != c.retry {
+			t.Errorf("%s: reconnected = %v; want %v", c.name, got, c.retry)
+		}
+	}
+}
+
 func TestSanitizeLine(t *testing.T) {
 	for in, want := range map[string]string{
 		"plain":                       "plain",
@@ -227,5 +252,17 @@ func TestCtrlCQuitsFromOverlays(t *testing.T) {
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("ctrl+c should quit")
+	}
+}
+
+func TestBrokenStreamReconnects(t *testing.T) {
+	cs := []docker.Container{{ID: "a1", Name: "alpha", Status: docker.StatusRunning}}
+	m := newTestModel(&fakeDocker{containers: cs})
+	gen := m.logStream.gen
+	m.handleLogLines(logLinesMsg{gen: gen, lines: []docker.LogLine{{Text: "x"}}})
+	m.handleLogEnd(logEndMsg{gen: gen, err: errors.New("unexpected EOF")})
+	next, _ := m.Update(dataMsg{containers: cs})
+	if next.(Model).logStream.gen == gen {
+		t.Error("a stream that broke after delivering lines should reconnect")
 	}
 }

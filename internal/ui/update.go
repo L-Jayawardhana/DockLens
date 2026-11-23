@@ -69,6 +69,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.settled = nil
 		}
+		reconnected := m.lastErr != ""
 		m.lastErr = ""
 		m.clampSelection()
 		m.keepSelectionVisible()
@@ -78,12 +79,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusMsg = "Menu closed: the selected item no longer exists"
 		}
 
-		// A stream ends when its container stops. If the container was started
-		// again (e.g. from the CLI), pick the logs back up.
+		// A stream ends when its container stops or the daemon goes away. Pick
+		// the logs back up once the container runs again. A stream that failed
+		// without delivering anything (e.g. a logging driver that can't be
+		// read) isn't worth retrying on every refresh. While paused, leave the
+		// lines the user is reading alone.
 		restart := false
-		if m.logStream != nil && m.logStream.ended && !wasUp {
+		if s := m.logStream; s != nil && s.ended && !m.logPaused && (s.err == nil || s.gotLines || !wasUp || reconnected) {
 			for _, c := range m.containers {
-				if c.ID == m.logStream.id && c.Status == docker.StatusRunning {
+				if c.ID == s.id && c.Status == docker.StatusRunning {
 					restart = true
 				}
 			}
