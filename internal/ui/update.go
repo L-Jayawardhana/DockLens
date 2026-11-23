@@ -111,7 +111,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case fetchErrMsg:
 		m.fetching = false
 		m.refetch = false // the next tick fetches anyway
-		m.lastErr = msg.err.Error()
+		// Without a client, keep the reason it couldn't be created.
+		if m.cli != nil || m.lastErr == "" {
+			m.lastErr = msg.err.Error()
+		}
 
 	case errorMsg:
 		m.statusMsg = fmt.Sprintf("Error: %v", msg.err)

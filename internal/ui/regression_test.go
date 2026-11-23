@@ -192,6 +192,14 @@ func TestSelectionFollowsImage(t *testing.T) {
 	}
 }
 
+func TestConnectionErrorStaysVisible(t *testing.T) {
+	m := New(nil, "dev", errors.New(`docker context "colima" not found`))
+	next, _ := m.Update(m.fetchData(nil)())
+	if m = next.(Model); !strings.Contains(m.lastErr, "colima") {
+		t.Errorf("lastErr = %q", m.lastErr)
+	}
+}
+
 func TestAnySizeRenders(t *testing.T) {
 	m := newTestModel(composeFake())
 	m.lastErr = "first line\nsecond line"
