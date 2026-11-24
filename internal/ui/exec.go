@@ -40,8 +40,8 @@ func containerTerm(term string) string {
 }
 
 // shellArgs returns the docker CLI arguments that open an interactive shell.
-func shellArgs(containerID, term string) []string {
-	args := []string{"exec", "-it"}
+func shellArgs(cli docker.CLIConfig, containerID, term string) []string {
+	args := append(append([]string(nil), cli.Args...), "exec", "-it")
 	if term = containerTerm(term); term != "" {
 		args = append(args, "-e", "TERM="+term) // colors, clear, line editing
 	}
@@ -117,7 +117,7 @@ func (m Model) openShell(c docker.Container, newWindow bool) (tea.Model, tea.Cmd
 	}
 	sc := &shellCommand{
 		name: c.Name,
-		cmd:  exec.Command(dockerPath, shellArgs(c.ID, os.Getenv("TERM"))...),
+		cmd:  exec.Command(dockerPath, shellArgs(m.cli.CLI(), c.ID, os.Getenv("TERM"))...),
 	}
 	m.statusMsg = "Entering " + c.Name + "..."
 	return m, tea.Exec(sc, func(err error) tea.Msg {

@@ -25,6 +25,9 @@ type fakeDocker struct {
 	calls      []string
 }
 
+func (f *fakeDocker) CLI() docker.CLIConfig {
+	return docker.CLIConfig{Args: []string{"--host", "unix:///fake.sock"}}
+}
 func (f *fakeDocker) DiskUsage(context.Context) (docker.DiskUsage, error) {
 	return docker.DiskUsage{}, nil
 }
@@ -308,12 +311,12 @@ func TestDisplayNameStripsProject(t *testing.T) {
 }
 
 func TestShellArgs(t *testing.T) {
-	got := strings.Join(shellArgs("abc123", "xterm-256color"), " ")
-	want := "exec -it -e TERM=xterm-256color abc123 sh -c " + shellScript
+	got := strings.Join(shellArgs(docker.CLIConfig{Args: []string{"--context", "colima"}}, "abc123", "xterm-256color"), " ")
+	want := "--context colima exec -it -e TERM=xterm-256color abc123 sh -c " + shellScript
 	if got != want {
 		t.Errorf("got %q", got)
 	}
-	if strings.Contains(strings.Join(shellArgs("abc", ""), " "), "TERM") {
+	if strings.Contains(strings.Join(shellArgs(docker.CLIConfig{}, "abc", ""), " "), "TERM") {
 		t.Error("TERM should be omitted when unset")
 	}
 }

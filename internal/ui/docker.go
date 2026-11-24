@@ -10,6 +10,7 @@ import (
 // implements it; tests can use a fake.
 type Docker interface {
 	DaemonHost() string
+	CLI() docker.CLIConfig
 
 	Containers(ctx context.Context, prev []docker.Container) ([]docker.Container, error)
 	Images(ctx context.Context) ([]docker.Image, error)
