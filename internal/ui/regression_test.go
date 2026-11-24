@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -168,6 +169,43 @@ func TestContainerTerm(t *testing.T) {
 	} {
 		if got := containerTerm(in); got != want {
 			t.Errorf("containerTerm(%q) = %q; want %q", in, got, want)
+		}
+	}
+}
+
+func TestDetectTerminalMacOS(t *testing.T) {
+	goos = "darwin"
+	defer func() { goos = "linux" }()
+	installed := func(names string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			if strings.Contains(names, n) {
+				return "/x/" + n, nil
+			}
+			return "", exec.ErrNotFound
+		}
+	}
+	for _, c := range []struct{ program, proc, installed, want string }{
+		{"Apple_Terminal", "Terminal", "", "Terminal"},
+		{"iTerm.app", "iTermServer-3.5.0", "", "iTerm"},
+		{"ghostty", "ghostty", "ghostty", "Ghostty"},
+		{"", "kitty", "kitty", "kitty"},
+		{"vscode", "Electron", "", "Terminal"},
+	} {
+		env := func(k string) string { return map[string]string{"TERM_PROGRAM": c.program}[k] }
+		tm, ok := detectTerminal(env, installed(c.installed), []string{"zsh", "login", c.proc})
+		if !ok || tm.name != c.want {
+			t.Errorf("%s: got %q %v; want %s", c.program, tm.name, ok, c.want)
+		}
+	}
+}
+
+func TestTerminalOverrideMacOS(t *testing.T) {
+	goos = "darwin"
+	defer func() { goos = "linux" }()
+	for value, want := range map[string]string{"iTerm": "iTerm", "terminal": "Terminal", "ghostty": "Ghostty", "alacritty -e": "alacritty"} {
+		env := func(k string) string { return map[string]string{"DOCKLENS_TERMINAL": value}[k] }
+		if tm, _ := detectTerminal(env, exec.LookPath, nil); tm.name != want {
+			t.Errorf("%q: got %s", value, tm.name)
 		}
 	}
 }
