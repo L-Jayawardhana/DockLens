@@ -162,6 +162,16 @@ func TestVolumeSizesFromDiskUsage(t *testing.T) {
 	}
 }
 
+func TestContainerTerm(t *testing.T) {
+	for in, want := range map[string]string{
+		"xterm-kitty": "xterm-256color", "xterm-ghostty": "xterm-256color", "screen": "screen", "": "",
+	} {
+		if got := containerTerm(in); got != want {
+			t.Errorf("containerTerm(%q) = %q; want %q", in, got, want)
+		}
+	}
+}
+
 func TestMenuClosesWhenItsItemDisappears(t *testing.T) {
 	f := &fakeDocker{containers: []docker.Container{
 		{ID: "a1", Name: "alpha", Status: docker.StatusRunning},

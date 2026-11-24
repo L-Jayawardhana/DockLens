@@ -27,10 +27,22 @@ type shellExitMsg struct {
 	err  error
 }
 
+// containerTerm picks the TERM to use inside a container. Most images only
+// ship descriptions of common terminals; with an unknown one such as
+// xterm-kitty or xterm-ghostty, clear, less and line editing break.
+func containerTerm(term string) string {
+	switch term {
+	case "", "dumb", "linux", "vt100", "xterm", "xterm-color", "xterm-256color",
+		"screen", "screen-256color", "tmux", "tmux-256color":
+		return term
+	}
+	return "xterm-256color"
+}
+
 // shellArgs returns the docker CLI arguments that open an interactive shell.
 func shellArgs(containerID, term string) []string {
 	args := []string{"exec", "-it"}
-	if term != "" {
+	if term = containerTerm(term); term != "" {
 		args = append(args, "-e", "TERM="+term) // colors, clear, line editing
 	}
 	return append(args, containerID, "sh", "-c", shellScript)
