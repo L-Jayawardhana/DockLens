@@ -9,6 +9,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/L-Jayawardhana/DockLens/internal/docker"
 )
 
 // Opening a container shell in a *new* terminal window keeps DockLens on
@@ -242,6 +245,26 @@ func detectTerminal(env func(string) string, lookPath func(string) (string, erro
 	return terminal{}, false
 }
 
+// lookTerminal finds a terminal's program on $PATH or, on macOS, inside its
+// application bundle, since those apps usually don't add themselves to $PATH.
+func lookTerminal(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err == nil || goos != "darwin" {
+		return path, err
+	}
+	bundle := map[string]string{"kitty": "kitty", "alacritty": "Alacritty", "wezterm": "WezTerm"}[name]
+	if bundle == "" {
+		return "", err
+	}
+	home, _ := os.UserHomeDir()
+	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
+		if p, e := exec.LookPath(filepath.Join(dir, bundle+".app", "Contents", "MacOS", name)); e == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
 // macTerminal runs argv in a new Terminal.app window via AppleScript. The
 // command is typed into the user's shell; exec makes it replace that shell.
 func macTerminal(_ string, argv []string) []string {
@@ -291,29 +314,114 @@ func shellJoin(argv []string) string {
 	return strings.Join(words, " ")
 }
 
-// windowShellArgv is the host command run inside the new window: a banner,
+// windowShellScript is the host script run inside the new window: a banner,
 // then docker exec. If docker itself fails (exit 125-127: no shell, container
 // gone…), the window waits for Enter so the error can be read.
-func windowShellArgv(dockerPath, containerID, name string) []string {
-	banner := fmt.Sprintf("\n  \033[1;36m⮕ Shell in %s\033[0m  \033[90m(type 'exit' to close this window)\033[0m\n\n", name)
-	failed := "\n\033[31mCould not open a shell (exit %s).\033[0m Press Enter to close. "
-	script := fmt.Sprintf(`printf %s; %s exec -it %s sh -c %s; rc=$?; if [ "$rc" -ge 125 ]; then printf %s "$rc"; read _; fi`,
-		shellQuote(banner), shellQuote(dockerPath), shellQuote(containerID), shellQuote(shellScript), shellQuote(failed))
-	return []string{"sh", "-c", script}
+func windowShellScript(dockerPath string, cli docker.CLIConfig, containerID, name string) string {
+	// A new window doesn't inherit DockLens's environment, so the docker
+	// connection settings are passed explicitly.
+	argv := append([]string{"env"}, cli.Env...)
+	argv = append(append(argv, dockerPath), cli.Args...)
+	argv = append(argv, "exec", "-it", containerID, "sh", "-c", shellScript)
+	return fmt.Sprintf(`printf '\n  \033[1;36mShell in %%s\033[0m  \033[90m(type exit to close)\033[0m\n\n' %s; `+
+		`%s; rc=$?; if [ "$rc" -ge 125 ]; then `+
+		`printf '\n\033[31mCould not open a shell (exit %%s).\033[0m Press Enter to close. ' "$rc"; read _; fi`,
+		shellQuote(name), shellJoin(argv))
 }
 
-// launchShellWindow opens a new terminal window with a shell in the container.
-// It returns the terminal's name, or an error if no window could be opened.
-func launchShellWindow(dockerPath, containerID, name string) (string, error) {
-	t, ok := detectTerminal(os.Getenv, exec.LookPath, ancestorNames())
+// writeWindowScript saves script to a temporary file that deletes itself when
+// run. AppleScript terminals get this short path to run instead of the script
+// itself, which would have to survive several layers of quoting.
+func writeWindowScript(script string) (string, error) {
+	f, err := os.CreateTemp("", "docklens-*.sh")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString("rm -f -- \"$0\"\n" + script + "\n")
+	if err = errors.Join(err, f.Close()); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// launchShellWindow opens a new terminal window running script. It returns the
+// terminal's name, or an error if no window could be opened.
+func launchShellWindow(title, script string) (string, error) {
+	t, ok := detectTerminal(os.Getenv, lookTerminal, ancestorNames())
 	if !ok {
-		return "", fmt.Errorf("no graphical terminal found")
+		return "", errNoWindow
 	}
-	argv := t.args("docklens: "+name, windowShellArgv(dockerPath, containerID, name))
-	cmd := exec.Command(argv[0], argv[1:]...)
+	err := openWindow(t, title, script)
+	if err != nil && t.name == macGhostty.name {
+		t = macTerminalApp
+		err = openWindow(t, title, script)
+	}
+	return t.name, err
+}
+
+func openWindow(t terminal, title, script string) error {
+	argv := []string{"sh", "-c", script}
+	// A terminal that is still running after a moment opened its window;
+	// osascript instead always finishes, possibly after a permission dialog.
+	wait := time.Second
+	if t.appleScript {
+		path, err := writeWindowScript(script)
+		if err != nil {
+			return err
+		}
+		argv = []string{"/bin/sh", path}
+		wait = 150 * time.Second // AppleScript itself gives up after 120
+	}
+	line := t.args(title, argv)
+	if path, err := lookTerminal(line[0]); err == nil {
+		line[0] = path
+	}
+	cmd := exec.Command(line[0], line[1:]...)
+	if !t.appleScript {
+		detach(cmd)
+	}
+	running, err := startWindow(cmd, wait)
+	if err == nil && running && t.appleScript {
+		cmd.Process.Kill()
+		err = errors.New("timed out waiting for macOS to allow it")
+	}
+	if err != nil {
+		if t.appleScript {
+			os.Remove(argv[1])
+		}
+		return fmt.Errorf("%s: %w", t.name, err)
+	}
+	return nil
+}
+
+// startWindow starts cmd and watches it for up to wait. It returns an error if
+// cmd failed in that time, and otherwise whether cmd is still running.
+func startWindow(cmd *exec.Cmd, wait time.Duration) (running bool, err error) {
+	// Collect errors in a file rather than a pipe: a pipe would break when
+	// DockLens quits, and could take the still open window down with it.
+	stderr, err := os.CreateTemp("", "docklens-*.err")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(stderr.Name())
+	defer stderr.Close()
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("starting %s: %w", t.name, err)
+		return false, err
 	}
-	go func() { _ = cmd.Wait() }() // reap the process once the window closes
-	return t.name, nil
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }() // also reaps the process once the window closes
+	select {
+	case err := <-done:
+		if err != nil {
+			out, _ := os.ReadFile(stderr.Name())
+			if msg := lastLine(string(out)); msg != "" {
+				return false, errors.New(msg)
+			}
+		}
+		return false, err
+	case <-time.After(wait):
+		return true, nil
+	}
 }

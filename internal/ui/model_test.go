@@ -437,8 +437,8 @@ func TestDetectTerminal(t *testing.T) {
 
 func TestWindowShellScriptRuns(t *testing.T) {
 	// Use a stand-in "docker" that prints its args, to check the quoting.
-	argv := windowShellArgv("echo", "abc123", "web")
-	out, err := exec.Command(argv[0], argv[1:]...).Output()
+	script := windowShellScript("echo", docker.CLIConfig{}, "abc123", "web")
+	out, err := exec.Command("sh", "-c", script).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

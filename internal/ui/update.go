@@ -147,6 +147,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case logEndMsg:
 		m.handleLogEnd(msg)
 
+	case shellWindowMsg:
+		return m.handleShellWindow(msg)
+
 	case shellExitMsg:
 		cmd := m.handleShellExit(msg)
 		return m, cmd

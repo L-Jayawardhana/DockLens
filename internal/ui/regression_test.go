@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -207,6 +209,39 @@ func TestTerminalOverrideMacOS(t *testing.T) {
 		if tm, _ := detectTerminal(env, exec.LookPath, nil); tm.name != want {
 			t.Errorf("%q: got %s", value, tm.name)
 		}
+	}
+}
+
+func TestAppleScriptCommandIsPlain(t *testing.T) {
+	path, err := writeWindowScript(windowShellScript("echo", docker.CLIConfig{
+		Args: []string{"--context", "colima"}, Env: []string{"DOCKER_CONFIG=/a b"},
+	}, "abc123", "web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+	for _, tm := range []terminal{macTerminalApp, macITerm, macGhostty} {
+		line := strings.Join(tm.args("title", []string{"/bin/sh", path}), "\n")
+		if !strings.Contains(line, "/bin/sh "+path+`"`) {
+			t.Errorf("%s: %q", tm.name, line)
+		}
+	}
+	out, err := exec.Command("/bin/sh", path).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--context colima exec -it abc123") {
+		t.Errorf("script: %v %q", err, out)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the script should delete itself")
+	}
+}
+
+func TestStartWindowReportsFailure(t *testing.T) {
+	_, err := startWindow(exec.Command("sh", "-c", "echo 'Not authorized to send Apple events' >&2; exit 1"), 5*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "Not authorized") {
+		t.Errorf("err = %v", err)
+	}
+	if running, err := startWindow(exec.Command("sleep", "1"), 10*time.Millisecond); err != nil || !running {
+		t.Errorf("a window that stays open is a success, got %v", err)
 	}
 }
 

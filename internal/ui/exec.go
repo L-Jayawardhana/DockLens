@@ -27,6 +27,13 @@ type shellExitMsg struct {
 	err  error
 }
 
+// shellWindowMsg reports the attempt to open a shell in a new window.
+type shellWindowMsg struct {
+	container docker.Container
+	terminal  string
+	err       error
+}
+
 // containerTerm picks the TERM to use inside a container. Most images only
 // ship descriptions of common terminals; with an unknown one such as
 // xterm-kitty or xterm-ghostty, clear, less and line editing break.
@@ -107,14 +114,21 @@ func (m Model) openShell(c docker.Container, newWindow bool) (tea.Model, tea.Cmd
 		m.statusMsg = "Opening a shell needs the docker CLI on your PATH"
 		return m, nil
 	}
-	if newWindow {
-		term, err := launchShellWindow(dockerPath, c.ID, c.Name)
-		if err == nil {
-			m.statusMsg = fmt.Sprintf("Opened a shell in %s in a new %s window", c.Name, term)
-			return m, nil
-		}
-		// No window possible (e.g. over SSH): use this terminal instead.
+	if !newWindow {
+		return m.openShellHere(c, dockerPath)
 	}
+	// In the background: finding the terminal runs a few commands, and macOS
+	// may first ask the user for permission.
+	m.statusMsg = "Opening a shell in " + c.Name + "..."
+	cli := m.cli.CLI()
+	return m, func() tea.Msg {
+		term, err := launchShellWindow("docklens: "+c.Name, windowShellScript(dockerPath, cli, c.ID, c.Name))
+		return shellWindowMsg{container: c, terminal: term, err: err}
+	}
+}
+
+// openShellHere suspends the TUI and runs the shell in this terminal.
+func (m Model) openShellHere(c docker.Container, dockerPath string) (tea.Model, tea.Cmd) {
 	sc := &shellCommand{
 		name: c.Name,
 		cmd:  exec.Command(dockerPath, shellArgs(m.cli.CLI(), c.ID, os.Getenv("TERM"))...),
@@ -123,6 +137,19 @@ func (m Model) openShell(c docker.Container, newWindow bool) (tea.Model, tea.Cmd
 	return m, tea.Exec(sc, func(err error) tea.Msg {
 		return shellExitMsg{name: c.Name, err: err}
 	})
+}
+
+func (m Model) handleShellWindow(msg shellWindowMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case msg.err == nil:
+		m.statusMsg = fmt.Sprintf("Opened a shell in %s in a new %s window", msg.container.Name, msg.terminal)
+	case errors.Is(msg.err, errNoWindow):
+		// No window possible (e.g. over SSH): use this terminal instead.
+		return m.openShell(msg.container, false)
+	default:
+		m.statusMsg = fmt.Sprintf("No new window, press E to use this one (%v)", msg.err)
+	}
+	return m, nil
 }
 
 func (m *Model) handleShellExit(msg shellExitMsg) tea.Cmd {
